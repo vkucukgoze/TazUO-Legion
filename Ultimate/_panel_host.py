@@ -57,6 +57,18 @@ TAB_MENU, TAB_KEYS = "Main menu", "Keys"
 
 
 # ----------------------------- UI helper given to modules -------------------
+_ui_warned = set()
+
+
+class _Missing(object):
+    """Stands in for a control TazUO refused to create: every call is a no-op,
+    so modules can keep calling SetText / SetProgress on it."""
+    IsDisposed = True
+
+    def __getattr__(self, name):
+        return lambda *a, **k: None
+
+
 class Ui(object):
     PAD, GAP = 10, 4
     ON, OFF, ARM = ON_RGB, OFF_RGB, ARM_RGB
@@ -73,15 +85,40 @@ class Ui(object):
     def S(self, v):
         return int(round(v * self.scale / 100.0))
 
+    def _make(self, what, factory):
+        """TazUO sometimes hands back None for a new control (seen at startup).
+        Try twice; on failure report it once and return None (the caller skips it)."""
+        for _ in range(2):
+            try:
+                c = factory()
+            except Exception:
+                c = None
+            if c is not None:
+                return c
+        if what not in _ui_warned:
+            _ui_warned.add(what)
+            try:
+                API.SysMsg("Ultimate: TazUO did not create %s - skipped it" % what, 43)
+            except:
+                pass
+        return None
+
     def _add(self, c, x, y, w=None, h=None):
-        if w is None:
-            c.SetPos(self.S(x), self.S(y))
-        else:
-            c.SetRect(self.S(x), self.S(y), self.S(w), self.S(h))
+        if c is None:
+            return _Missing()
+        try:
+            if w is None:
+                c.SetPos(self.S(x), self.S(y))
+            else:
+                c.SetRect(self.S(x), self.S(y), self.S(w), self.S(h))
+        except Exception:
+            return _Missing()
         self.controls.append(c)
         return c
 
     def click(self, ctl, cb):
+        if isinstance(ctl, _Missing):
+            return ctl
         try:
             self.G.AddControlOnClick(ctl, cb)
         except:
@@ -89,17 +126,29 @@ class Ui(object):
         return ctl
 
     def label(self, text, x, y, size=12, color=None):
-        return self._add(self.G.CreateGumpTTFLabel(str(text), self.S(size), color or C_TEXT), x, y)
+        text = str(text) or " "             # never an empty label
+        c = self._make("label '%s'" % text[:20],
+                       lambda: self.G.CreateGumpTTFLabel(text, self.S(size), color or C_TEXT))
+        if c is None:                       # plain UO label as a fallback
+            c = self._make("plain label '%s'" % text[:20],
+                           lambda: self.G.CreateGumpLabel(text, 996))
+        return self._add(c, x, y)
 
     def box(self, x, y, w, h, color):
-        return self._add(self.G.CreateGumpColorBox(1.0, color), x, y, w, h)
+        return self._add(self._make("box", lambda: self.G.CreateGumpColorBox(1.0, color)),
+                         x, y, w, h)
 
     def progress(self, x, y, w, h, value=100, maximum=100, bg="#3A1010", fg="#3FA845"):
-        bar = self.G.CreateGumpSimpleProgressBar(self.S(w), max(2, self.S(h)), bg, fg, value, maximum)
+        bar = self._make("progress bar", lambda: self.G.CreateGumpSimpleProgressBar(
+            self.S(w), max(2, self.S(h)), bg, fg, value, maximum))
         return self._add(bar, x, y)
 
     def button(self, text, x, y, w, h, cb, rgb=None, action_id=None):
-        b = self._add(self.G.CreateSimpleButton(str(text), self.S(w), self.S(h)), x, y)
+        b = self._add(self._make("button '%s'" % str(text)[:20],
+                                 lambda: self.G.CreateSimpleButton(str(text) or " ",
+                                                                   self.S(w), self.S(h))), x, y)
+        if isinstance(b, _Missing):
+            return b
         if rgb:
             try:
                 b.SetBackgroundColor(rgb[0], rgb[1], rgb[2], 255)
@@ -483,11 +532,14 @@ def _dispose(holder, key):
 
 def _show(ui, pos, width):
     Gm = API.Gumps
-    g = Gm.CreateGump(True, True, False)
+    g = ui._make("window", lambda: Gm.CreateGump(True, True, False))
+    if g is None:
+        return None                 # tried again on the next refresh
     g.SetRect(pos[0], pos[1], ui.S(width), ui.S(ui.y))
-    bg = Gm.CreateGumpColorBox(BG_ALPHA, BG)
-    bg.SetRect(0, 0, ui.S(width), ui.S(ui.y))
-    g.Add(bg)
+    bg = ui._make("background", lambda: Gm.CreateGumpColorBox(BG_ALPHA, BG))
+    if bg is not None:
+        bg.SetRect(0, 0, ui.S(width), ui.S(ui.y))
+        g.Add(bg)
     for c in ui.controls:
         g.Add(c)
     try:
@@ -867,7 +919,7 @@ def run(api, folder, loader):
                 API.ProcessCallbacks()
             except:
                 pass
-            if built and not _open(G["gump"]):
+            if built and G["gump"] is not None and not _open(G["gump"]):
                 break                                   # you closed the master menu
             if built:
                 _check_closed_by_user()

@@ -231,9 +231,17 @@ def is_casting():
 
 # ----------------------------- skills ---------------------------------------
 SKILL_TTL_MS = 3000
+_skills = {"ready": False}      # True once any skill has read above 0
+
+
+def skills_ready():
+    """The client has your skill list. Until then every skill reads 0."""
+    return _skills["ready"]
 
 
 def skill_value(name):
+    """Skill value (110.0 = 110), or None when unknown. A 0 read before any
+    skill has read above 0 means the skill list hasn't arrived yet: unknown."""
     c = _skill_cache.get(name)
     if c and now_ms() - c[0] < SKILL_TTL_MS:
         return c[1]
@@ -248,6 +256,10 @@ def skill_value(name):
                 val = float(v)
     except:
         val = None
+    if val is not None and val > 0:
+        _skills["ready"] = True
+    elif val is not None and not _skills["ready"]:
+        return None                 # not loaded yet: don't cache, read again next time
     _skill_cache[name] = (now_ms(), val)
     return val
 

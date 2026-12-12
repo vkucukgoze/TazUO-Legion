@@ -334,7 +334,7 @@ def _who(m):
 # --------------------------------------------------------------------------- #
 def skill_value(name):
     v = core.skill_value(name)
-    if v is None:
+    if v is None and core.skills_ready():
         warn_once("skill:" + name, "Could not read skill '%s' - check the name" % name)
     return v
 
@@ -356,12 +356,39 @@ def skill_ok(key):
     return True
 
 
+REPORT_WAIT_S = 10           # wait this long at most for the skill list
+_report = {"done": False, "t0": 0}
+
+
 def report_startup():
     on, off = [], []
     for k in sorted(SKILL_REQ):
         (on if skill_ok(k) else off).append(k)
+    names = []
+    for req in SKILL_REQ.values():
+        for name, _m in ([req] if isinstance(req, tuple) else (req or [])):
+            if name not in names:
+                names.append(name)
+    vals = []
+    for name in names:
+        v = core.skill_value(name)
+        vals.append("%s %s" % (name, "?" if v is None else ("%.1f" % v)))
+    if not core.skills_ready():
+        say("Skills not loaded yet - nothing is disabled by skill for now", 43)
+    say("Skills read: " + ", ".join(vals), 88)
     say("Enabled: " + (", ".join(on) if on else "none"), 68)
     say("Disabled by skill: " + (", ".join(off) if off else "none"), 43)
+
+
+def _maybe_report():
+    """Report once, when the client has your skills (or after REPORT_WAIT_S)."""
+    if _report["done"]:
+        return
+    if core.skills_ready() or now() - _report["t0"] >= REPORT_WAIT_S:
+        _report["done"] = True
+        report_startup()
+    else:
+        core.skill_value("Healing")     # any read > 0 marks the skills as loaded
 
 
 # --------------------------------------------------------------------------- #
@@ -808,6 +835,7 @@ def heal_group(serials, is_pet):
 # --------------------------------------------------------------------------- #
 def step_self_urgent():
     """Emergency heal (stone / potion / strongest heal), then poison cure."""
+    _maybe_report()
     if not _active() or not CFG["HEAL_SELF"]:
         return False
     p = me()
@@ -1008,7 +1036,8 @@ def load():
             core.load_pets()
         except Exception:
             pass
-    report_startup()
+    _report["t0"] = now()
+    _maybe_report()
 
 
 def on_stop():
