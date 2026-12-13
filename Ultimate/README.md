@@ -1,6 +1,6 @@
-# Ultimate: Tamer / Healer / Bard for TazUO
+# Ultimate: Tamer / Healer / Bard / Melee / Gathering for TazUO
 
-A [TazUO](https://github.com/PlayTazUO/TazUO) Legion script that runs **Tamer**, **Healer**, **Bard** and **Melee** modules together. Every task from all four modules is in one priority list, so they never fight over targets: a heal never clicks the mob you were provoking.
+A [TazUO](https://github.com/PlayTazUO/TazUO) Legion script that runs **Tamer**, **Healer**, **Bard** and **Melee** modules together, plus the gathering modules **Lumberjack**, **Mining** and **Fishing**. Every task from every module is in one priority list, so they never fight over targets: a heal never clicks the mob you were provoking.
 
 - [Install](#install)
 - [Windows](#windows)
@@ -9,6 +9,12 @@ A [TazUO](https://github.com/PlayTazUO/TazUO) Legion script that runs **Tamer**,
 - [Healer module](#healer-module)
 - [Bard module](#bard-module)
 - [Melee module](#melee-module)
+- [Gathering](#gathering)
+  - [Travel (shared)](#travel-shared)
+  - [Gathering setup (shared)](#gathering-setup-shared)
+  - [Lumberjack module](#lumberjack-module)
+  - [Mining module](#mining-module)
+  - [Fishing module](#fishing-module)
 - [Files](#files)
 - [Troubleshooting](#troubleshooting)
 - [Credits](#credits)
@@ -25,6 +31,11 @@ A [TazUO](https://github.com/PlayTazUO/TazUO) Legion script that runs **Tamer**,
    TazUO\LegionScripts\Ultimate\_Healer.py
    TazUO\LegionScripts\Ultimate\_Bard.py
    TazUO\LegionScripts\Ultimate\_Melee.py
+   TazUO\LegionScripts\Ultimate\_Travel.py
+   TazUO\LegionScripts\Ultimate\_Gathering.py
+   TazUO\LegionScripts\Ultimate\_Lumberjack.py
+   TazUO\LegionScripts\Ultimate\_Mining.py
+   TazUO\LegionScripts\Ultimate\_Fishing.py
    ```
 3. In game, open the Legion script manager and start **Ultimate.py**. It's the only script you'll see. TazUO hides the `_` files, which are its modules.
 
@@ -33,6 +44,8 @@ A [TazUO](https://github.com/PlayTazUO/TazUO) Legion script that runs **Tamer**,
 ### Master menu ("Ultimate")
 
 - **Tamer / Healer / Bard / Melee ON/OFF:** a module that's OFF has no automation, no hotkeys and no windows.
+- **Lumberjack / Mining / Fishing ON/OFF** (in the Gathering group): turning one ON starts it working right away. Only one gatherer runs at a time; starting one stops the others.
+- **Travel** and **Gathering** are shared services, not in the menu. They're always on, and their settings appear inside each gatherer's Options.
 - **All ON / All OFF.**
 - **Scale** from 50% to 200% for every window, plus a status line.
 - Which modules are on is saved **per character**, for example Tamer + Healer on your tamer and Bard + Healer on your bard.
@@ -167,6 +180,86 @@ Every toggle can go on the main menu or get a hotkey.
 
 Cures and Close Wounds come from the **Healer** module, so turn it on too.
 
+## Gathering
+
+Three gathering modules share two services:
+
+- **Travel** moves you with runebooks and runic atlases.
+- **Gathering** handles your pack animal, chests, smelting, chopping, item moves and gain counters.
+
+Nothing in them blocks: travel, moves and conversions run step by step alongside the other modules.
+
+Every gatherer has a **Gains** window. It shows what you've gathered per resource, a **Total**, and **This run** with a per-hour rate. Counts are saved per character; **Reset counts** clears them. Items converted into something else leave the counts (smelted ore, logs cut into boards, chopped fish), so nothing is counted twice. Items you unload or move onto the pack animal stay counted.
+
+### Travel (shared)
+
+Shown inside each gatherer's Options:
+
+- **Method:** Recall (spell), Charges, Gate Travel or Sacred Journey
+- **Home:** a runebook / atlas slot (**Set**, then pick the slot). The gatherers travel home and back **by books only**; there is no Mark / rune-back logic.
+- **Go Home** and **Cancel Trip** buttons
+- **Btns:** runebook button layout (*offset* or *classic*) if your shard's runebook gump differs
+
+Runebooks have 16 slots, runic atlases 48 (with page flipping). Before casting, it checks you can (mana, regs or charges).
+
+### Gathering setup (shared)
+
+Shown inside each gatherer's Options, with only the rows that module needs:
+
+- **Pack animal**, **Fire beetle**, **Fish chopper**, **Fish box**
+- **Chests at home**, one per kind: Wood, Metal, Ore, Gems, Fish, Other, Default (anything without its own chest) and **Tools** (where tools are restocked from). Unloading sends each item to the chest for its kind.
+- **Pet weight limit:** when the pack animal is this heavy, it counts as full
+- **Mount/Dismount** and **Cancel Jobs** buttons
+
+### Lumberjack module
+
+**Loop:** travel to the next route spot → pick one of the 4 nearest trees with wood → walk next to it → chop until it's empty → next tree. No trees left → next route spot.
+
+- **Route:** add runebooks / atlases in order (**Add Route Book**); the route position is saved
+- **Tree memory:** emptied trees are skipped for the respawn time (default 20 min), even after a restart. **Skip 4x3 area** remembers the whole 4×3 block that shares one wood bank. **Forget Trees** clears it.
+- **When heavy:** logs → boards (optional), then boards and logs onto the pack animal (ridden by default so it comes along on recall). Pack animal full → home: everything goes into the chests, then on to the next route spot.
+- **Options:** Logs → boards, Travel first, Player alert (warns when a player or invulnerable is near), Scan radius, Tree respawn time
+- 12 failures in a row on one tree stop the module, so no tree is skipped silently
+- **Buttons:** Go Home Now, Next Spot, Forget Trees
+
+### Mining module
+
+**Loop:** travel to the next route spot → mine at your feet (the shovel / pickaxe targets **you**) until the spot is empty → next spot.
+
+- **Route:** runebooks (16 runes) / runic atlases (48) in order, as Lumberjack
+- **Tools:** shovels and pickaxes, both facings. No Tinkering needed: tools come from the **Tools chest** at home.
+  - **Tools from chest: keep N** (1–10): each home trip tops your backpack up to N
+  - **Spare tools** (needs Tinkering, leave it off without the skill): crafts a pickaxe / tinker kit when only one is left
+- **Smelting** on the fire beetle (or a forge next to you): whole stacks at once. A failed smelt leaves some ore behind, so it keeps smelting until no smeltable ore is left (small ore needs 2 or more).
+- **After every smelt** the ingots go onto the pack animal. Still heavy → granite and gems too. Pack animal full → home.
+- **Ore always stays in your backpack:** it's never unloaded or put on the pack animal.
+- **Pets:** nothing is ridden. Bonded pets travel with you: it says **"All follow me"** before every travel spell. If you're mounted at a spot, you're taken off (no mining while riding).
+- **Before every teleport** to a new spot it checks:
+  1. Too heavy → smelt, move items onto the pack animal, or go home
+  2. Pack animal nearly full → home
+  3. Fewer than 2 tools → home for the Tools chest
+  
+  A home trip lands straight on the next spot.
+- **Home trip:** books only. Unloads ingots, granite and gems from you and the pack animal into their chests and takes tools. If you still have **no** tool after that, it stays home and stops with the reason (Tools chest empty, out of reach, or not set) instead of travelling back for nothing.
+- **Empty spot:** "There is no metal here to mine", "There are no harvestable resources nearby" and similar messages move it to the next spot
+- **Buttons:** Go Home Now, Next Spot, Smelt Now
+
+### Fishing module
+
+**Loop:** the 9-spot grid of water around you (6 tiles apart) → cast at each water spot until "the fish don't seem to be biting here" → next spot. End of the grid → store fish → scan again. No water left → next route spot (optional), or stop.
+
+- **Catch handling** between casts:
+  - **Drop footwear**
+  - **Store special fish** in the fish box
+  - **Chop fish** with the fish chopper
+  - Store / chop once you're above a set % of your weight (default 30%)
+  - **Big fish:** heavier than *store over N stones* are stored, the rest chopped
+  - **Shout big fish**
+- A store / chop / drop that fails (no fish box, out of reach) is retried after a minute; special fish are never chopped meanwhile
+- **Route (optional):** *Use route when no water*, with its runebooks / atlases
+- Counts fish, special fish, steaks, footwear and fishing loot (MIBs, nets, maps, pearls, scales)
+- **Buttons:** Store Fish Now, Chop Fish Now
+
 ## Files
 
 | File | What it is |
@@ -178,6 +271,11 @@ Cures and Close Wounds come from the **Healer** module, so turn it on too.
 | `_Healer.py` | Healer module. |
 | `_Bard.py` | Bard module. |
 | `_Melee.py` | Melee module. |
+| `_Travel.py` | Travel service: runebooks, runic atlases, runes, Home and saved spots. |
+| `_Gathering.py` | Gathering service: item lists, pack animal, chests, moves, smelting / chopping, home trips, routes, gain counters. |
+| `_Lumberjack.py` | Lumberjack module. |
+| `_Mining.py` | Mining module. |
+| `_Fishing.py` | Fishing module. |
 
 Tunable values (ranges, timings, item graphics, buff names) are constants at the top of each module.
 
@@ -186,9 +284,12 @@ Tunable values (ranges, timings, item graphics, buff names) are constants at the
 - **"Ultimate is already running"**: only one copy can run. Stop the other one in the script manager.
 - **"Ultimate modules could not be loaded"**: the `_` files must be in the same folder as `Ultimate.py`, and that folder should be named `Ultimate`.
 - **Don't run older standalone healer or bard scripts at the same time.** They don't know about Ultimate's priority list and will fight it over targets.
+- **A gatherer stops with "turn the Travel module ON" or "Home ... book":** set **Home** to a runebook / atlas slot in the gatherer's Options (Travel section).
+- **Mining stops at home with "Tools chest gave no pickaxe / shovel":** refill the Tools chest (or set it), then restart.
+- **Mining is gone from the master menu** (or another module is): a module that fails to load is left out. The reason is in the system journal.
 - **Other errors:** the message appears in the system journal. Please include it in your bug report.
 
 ## Credits
 
-The Healer, Bard and Melee modules are ported from the `legion_healer.py`, `ultimate_bard_tazuo.py` and `Chiv_Melee_Attack_Script.py` Legion scripts.
+The Healer, Bard and Melee modules are ported from the `legion_healer.py`, `ultimate_bard_tazuo.py` and `Chiv_Melee_Attack_Script.py` Legion scripts. The Lumberjack, Mining and Fishing modules are rewrites of the Razor Enhanced scripts `Full Auto Lumberjacking.py`, `Full Auto Mining With Firebeetle.py` and `Grid Fisher v2.py`.
 <!-- Add the original authors and links here. -->
