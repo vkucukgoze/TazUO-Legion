@@ -13,6 +13,7 @@
 #   bandage - a bandage is healing (ends early on the journal "finish" line)
 #   potion  - potion cooldown
 #   stone   - Healing Stone use delay
+#   move    - an item drag/drop or equip is in flight (Gathering item moves)
 # Nothing here blocks: begin() starts an action and returns; tick() clicks the
 # target when the cursor appears.
 #
@@ -36,6 +37,8 @@
 #   action_state(aid)                     optional: True/False/"arm" colours a button
 #   main_info()                           optional one-line text for its main menu
 #   on_start() / on_stop()                optional: module turned ON / OFF (or script stops)
+#   core.services[name] = {...}           optional: functions other modules may call
+#                                         (core.service("travel") -> Travel's functions)
 # ============================================================================
 
 API = globals().get("API")   # injected by Ultimate.py; LegionScripts\API.py is only an IntelliSense stub
@@ -64,7 +67,7 @@ BANDAGE_END_MSGS = [
 HUE_INFO, HUE_OK, HUE_WARN, HUE_ERR = 88, 68, 52, 33
 
 # ----------------------------- state ----------------------------------------
-CHANNELS = ("cursor", "spell", "skill", "bandage", "potion", "stone")
+CHANNELS = ("cursor", "spell", "skill", "bandage", "potion", "stone", "move")
 CH = dict((c, 0) for c in CHANNELS)    # channel -> busy until (ms)
 _bandage = {"since": 0}         # when the current bandage was applied
 _pending = {"p": None}          # the action waiting for its target cursor
@@ -81,6 +84,14 @@ prompt_hooks = []               # fn() -> True if it answered the open cursor
 status = {"text": "Ready"}
 _skill_cache = {}
 _redraw = {"want": True}
+# Modules that offer functions to other modules register them here, e.g.
+# services["travel"] = {"go": ..., "busy": ...} (see _Travel.py).
+services = {}
+
+
+def service(name):
+    """A module's shared functions (dict), or None if that module isn't loaded."""
+    return services.get(name)
 
 
 def request_redraw():
@@ -356,7 +367,8 @@ def begin(label, start, targets=None, holds=None, timeout_ms=TARGET_TIMEOUT_MS,
           on_done=None, on_fail=None, need=("cursor",), check=None):
     """Start an action without waiting.
        start()    - the API call that starts it (CastSpell / UseSkill / UseObject)
-       targets    - list of serials to click in order ("self" = TargetSelf);
+       targets    - list of serials to click in order ("self" = TargetSelf,
+                    a tuple (x, y, z[, graphic]) = a location / static);
                     empty -> no cursor expected
        holds      - {"spell": ms, ...} channels claimed right away
        need       - channels that must be free (cursor is added if targets)
@@ -467,6 +479,11 @@ def tick():
         try:
             if t == "self":
                 API.TargetSelf()
+            elif isinstance(t, tuple):          # a location: (x, y, z) or (x, y, z, graphic)
+                if len(t) > 3 and t[3] is not None:
+                    API.Target(int(t[0]), int(t[1]), int(t[2]), int(t[3]))
+                else:
+                    API.Target(int(t[0]), int(t[1]), int(t[2]))
             else:
                 API.Target(int(t))
         except:
@@ -485,6 +502,103 @@ def tick():
 def pending_label():
     p = _pending["p"]
     return p["label"] if p else ""
+
+
+# ----------------------------- Honor (virtue) -------------------------------
+# Shared by every role that starts fights (Melee, Tamer, later casters):
+# honor a new, undamaged target, then attack / send pets / cast.
+# One setting for all modules, saved per character.
+HONOR_KEY      = "Ultimate:HonorFirst"
+HONOR_WAIT_MS  = 2000       # cursor busy this long -> go ahead without Honor
+HONOR_PICK_MS  = 6000       # time you get to click a target (the loop waits meanwhile)
+_honor = {"on": None, "done": set(), "wait": {}}
+
+
+def honor_enabled():
+    if _honor["on"] is None:
+        _honor["on"] = str(pget(HONOR_KEY, "1")) == "1"
+    return _honor["on"]
+
+
+def toggle_honor():
+    _honor["on"] = not honor_enabled()
+    pset(HONOR_KEY, "1" if _honor["on"] else "0")
+    head("Honor first: %s" % ("ON" if _honor["on"] else "OFF"),
+         HUE_OK if _honor["on"] else HUE_WARN)
+    request_redraw()
+
+
+def _honor_mark(serial):
+    if len(_honor["done"]) > 300:
+        _honor["done"].clear()
+    _honor["done"].add(int(serial))
+    _honor["wait"].pop(int(serial), None)
+
+
+def honored(serial):
+    return int(serial) in _honor["done"]
+
+
+def honor_first(target, then, wait_ms=HONOR_WAIT_MS):
+    """Honor a target before you act on it.
+    target - mobile or serial; then(serial) is called after Honor's click
+             (also when Honor could not be clicked once started).
+    Returns True  - Honor started (then() follows) or waiting for the cursor:
+                    don't act on the target yet.
+            False - act now: Honor is off, already done, the target is
+                    damaged, or the cursor stayed busy for wait_ms."""
+    if not honor_enabled():
+        return False
+    try:
+        serial = int(target) if isinstance(target, int) else int(target.Serial)
+    except:
+        return False
+    if serial in _honor["done"]:
+        return False
+    m = mob(serial)
+    if m is None or 0 <= hp_pct(m) < 100:       # Honor only works on an undamaged target
+        _honor_mark(serial)
+        return False
+    n = now_ms()
+    deadline = _honor["wait"].setdefault(serial, n + wait_ms)
+    done = lambda: then(serial)
+    if begin("Honor", lambda: API.Virtue("honor"), [serial], on_done=done, on_fail=done,
+             check=lambda t: mob(t) is not None):
+        _honor_mark(serial)
+        try:
+            API.HeadMsg("Honor!", serial, 1153)
+        except:
+            pass
+        return True
+    if n < deadline:
+        return True
+    _honor_mark(serial)
+    return False
+
+
+def honor_pick(then, label="Honor"):
+    """You pick the target with the client's own cursor (so we know what you
+    clicked), it gets Honor, then then(serial) runs. Esc / timeout: nothing.
+    Honor's own cursor can't be used for this: the client doesn't record what
+    you click with it. The loop waits while the cursor is open (at most
+    HONOR_PICK_MS). Returns True (handled)."""
+    if _user["on"]:
+        _make_way()
+    set_status("%s: pick a target" % label)
+    head("%s: pick a target" % label, HUE_INFO)
+    try:
+        t = int(API.RequestTarget(HONOR_PICK_MS / 1000.0) or 0)
+    except:
+        t = 0
+    if not t or mob(t) is None:
+        set_status("%s: cancelled" % label)
+        return True
+    if not honor_first(t, then, 0):     # Honor off / already honored / damaged
+        try:
+            then(t)
+        except Exception as e:
+            say("%s: %s" % (label, e), HUE_ERR)
+    return True
 
 
 # ----------------------------- common actions -------------------------------

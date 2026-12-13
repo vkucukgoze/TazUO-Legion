@@ -3,7 +3,7 @@
 #
 #   run(API, folder, loader)
 #
-# * Loads every module (_Tamer, _Healer, _Bard). The master menu turns each one
+# * Loads every module (_Tamer, _Healer, _Bard, _Melee). The master menu turns each one
 #   ON/OFF: an OFF module has no tasks in the loop, no hotkeys, no windows.
 # * All tasks of the ON modules are ONE list sorted by priority. Every pass:
 #     cursor prompts (core.tick) -> your clicks/hotkeys -> tasks, top to bottom.
@@ -25,7 +25,15 @@ core = globals().get("core")
 import os
 
 MASTER_NAME    = "Ultimate"
-MODULES        = [("Tamer", "_Tamer"), ("Healer", "_Healer"), ("Bard", "_Bard")]
+# (name, file, master-menu heading, ON the first time). Order matters: Travel and
+# Gathering must load before the gathering modules that use them.
+MODULES        = [("Tamer", "_Tamer", "", True), ("Healer", "_Healer", "", True),
+                  ("Bard", "_Bard", "", True), ("Melee", "_Melee", "", True),
+                  ("Travel", "_Travel", "", True),         # background service, no window
+                  ("Gathering", "_Gathering", "", True),   # background service, no window
+                  ("Lumberjack", "_Lumberjack", "Gathering", False),
+                  ("Mining", "_Mining", "Gathering", False),
+                  ("Fishing", "_Fishing", "Gathering", False)]
 
 LOOP_SLEEP_S   = 0.1
 UI_REFRESH_MS  = 400
@@ -39,6 +47,7 @@ SCALE_DEFAULT  = 100
 MASTER_W       = 170
 MAIN_W         = 190
 OPT_W          = 300
+SIDE_W         = 240
 GUMP_X, GUMP_Y = 300, 200
 
 BG, BG_ALPHA   = "#14110C", 0.88
@@ -202,12 +211,40 @@ class Ui(object):
         self.button("+", self.W - self.PAD - 36, self.y, 36, 22, plus_cb)
         self.y += 26
 
+    def number_field(self, text, value, on_set, box_w=60):
+        """Label + typed number box + Set button. on_set(int) gets the typed
+        value when Set is clicked (bad input: a warning, nothing changes)."""
+        bw = 40
+        lw = self.W - 2 * self.PAD - box_w - bw - 2 * self.GAP
+        self.box(self.PAD, self.y, lw, 22, C_ROW)
+        self.label(text, self.PAD + 4, self.y + 4, 12)
+        tb = self._add(self._make("number box", lambda: self.G.CreateGumpTextBox(
+            str(value), self.S(box_w), self.S(22), False, self.S(14))),
+            self.PAD + lw + self.GAP, self.y)
+        try:
+            tb.NumbersOnly = True
+        except:
+            pass
+
+        def _set():
+            try:
+                v = int(str(tb.Text or "").strip())
+            except:
+                API.SysMsg("Type a whole number", 33)
+                return
+            on_set(v)
+
+        self.button("Set", self.W - self.PAD - bw, self.y, bw, 22, _set)
+        self.y += 26
+        return tb
+
 
 # ----------------------------- state ----------------------------------------
 G = {"scale": SCALE_DEFAULT, "pos": (GUMP_X, GUMP_Y), "gump": None, "sig": None,
-     "status": None, "token": "", "steps": []}
+     "status": None, "token": "", "steps": [], "compact": False}
 M = {}                 # module name -> its state (see _new_module)
 ORDER = []             # module names in master-menu order
+BACKGROUND = {}        # name -> module with BACKGROUND = True: always ON, no window, not in the menu
 ACTIONS = {}           # action id -> (aid, group, label, cb, module name)
 hotkeys = {}           # action id -> key (every module, ON or OFF)
 _bound = set()         # keys registered with TazUO right now
@@ -219,10 +256,13 @@ def _k(name, suffix):
 
 def _new_module(name, eng, i):
     return {"name": name, "eng": eng, "on": False, "master_aid": "",
-            "pos": (GUMP_X + 180, GUMP_Y + i * 150), "opt_pos": None, "opt_open": False,
+            "pos": (GUMP_X + 180 + (i // 5) * 200, GUMP_Y + (i % 5) * 150),
+            "opt_pos": None, "opt_open": False,
             "tab": name, "pins": [], "page_group": "", "page": 0,
             "main": None, "opt": None, "sig_main": None, "sig_opt": None,
-            "main_status": None, "main_info": None, "opt_status": None, "opt_busy": None}
+            "main_status": None, "main_info": None, "opt_status": None, "opt_busy": None,
+            # side window (e.g. gains): module has SIDE_TITLE + build_side(ui)
+            "side": None, "side_pos": None, "side_open": True, "sig_side": None}
 
 
 def _mod_actions(name):
@@ -391,6 +431,8 @@ def hk_clear_module(name):
 # ----------------------------- modules ON/OFF -------------------------------
 def _rebuild_steps():
     steps = []
+    for eng in BACKGROUND.values():
+        steps.extend(getattr(eng, "STEPS", []))
     for name in ORDER:
         if M[name]["on"]:
             steps.extend(getattr(M[name]["eng"], "STEPS", []))
@@ -518,6 +560,10 @@ def _save_pos():
         if p and p != m["opt_pos"]:
             m["opt_pos"] = p
             core.pset(_k(name, "OptPos"), "%d,%d" % p)
+        p = _gpos(m["side"]) if _open(m["side"]) else None
+        if p and p != m["side_pos"]:
+            m["side_pos"] = p
+            core.pset(_k(name, "SidePos"), "%d,%d" % p)
 
 
 def _dispose(holder, key):
@@ -561,7 +607,13 @@ def change_scale(d):
 
 # ----------------------------- master menu ----------------------------------
 def _sig_master():
-    return (G["scale"], tuple(M[n]["on"] for n in ORDER))
+    return (G["scale"], G["compact"], tuple(M[n]["on"] for n in ORDER))
+
+
+def toggle_compact():
+    G["compact"] = not G["compact"]
+    core.pset(_k(MASTER_NAME, "Compact"), "1" if G["compact"] else "0")
+    core.request_redraw()       # rebuilt in update_gumps (not inside a click)
 
 
 def build_master():
@@ -569,9 +621,27 @@ def build_master():
     _dispose(G, "gump")
     ui = Ui(G["scale"], hotkeys, MASTER_W)
     ui.label(MASTER_NAME, ui.PAD, ui.y + 2, 16, C_TITLE)
+    ui.button("+" if G["compact"] else "-", MASTER_W - ui.PAD - 26, ui.y, 26, 20,
+              toggle_compact)
     ui.y += 26
-    ui.grid([("%s: %s" % (n, "ON" if M[n]["on"] else "OFF"), (lambda n=n: toggle_module(n)),
-              ON_RGB if M[n]["on"] else OFF_RGB) for n in ORDER], cols=1, h=24)
+    if G["compact"]:
+        # shrunk: just the module buttons, two per row, green = ON
+        ui.grid([(n, (lambda n=n: toggle_module(n)), ON_RGB if M[n]["on"] else OFF_RGB)
+                 for n in ORDER], cols=2, h=22)
+        G["status"] = None
+        G["gump"] = _show(ui, G["pos"], MASTER_W)
+        G["sig"] = _sig_master()
+        return
+    groups = []
+    for n in ORDER:
+        if M[n]["group"] not in groups:
+            groups.append(M[n]["group"])
+    for grp in groups:
+        if grp:
+            ui.heading(grp)
+        ui.grid([("%s: %s" % (n, "ON" if M[n]["on"] else "OFF"), (lambda n=n: toggle_module(n)),
+                  ON_RGB if M[n]["on"] else OFF_RGB) for n in ORDER if M[n]["group"] == grp],
+                cols=1, h=24)
     ui.grid([("All ON", lambda: all_modules(True), ON_RGB),
              ("All OFF", lambda: all_modules(False), OFF_RGB)], cols=2)
     ui.stepper("Scale %d%%" % G["scale"], lambda: change_scale(-1), lambda: change_scale(1))
@@ -588,6 +658,40 @@ def toggle_options(m):
     core.request_redraw()       # opened/closed in update_gumps (not inside a click)
 
 
+def toggle_side(m):
+    m["side_open"] = not m["side_open"]
+    core.pset(_k(m["name"], "SideOpen"), "1" if m["side_open"] else "0")
+    core.request_redraw()
+
+
+def _has_side(m):
+    return hasattr(m["eng"], "build_side")
+
+
+def _sig_side(m):
+    try:
+        sig = m["eng"].side_signature() if hasattr(m["eng"], "side_signature") else None
+    except:
+        sig = None
+    return (G["scale"], sig)
+
+
+def build_side(m):
+    """A module's second window (e.g. Lumberjack gains), apart from its Options."""
+    _save_pos()
+    _dispose(m, "side")
+    ui = Ui(G["scale"], hotkeys, SIDE_W)
+    ui.label(getattr(m["eng"], "SIDE_TITLE", m["name"]), ui.PAD, ui.y + 2, 15, C_TITLE)
+    ui.y += 26
+    try:
+        m["eng"].build_side(ui)
+    except Exception as e:
+        ui.text_row("error: %s" % e)
+    pos = m["side_pos"] or (m["pos"][0] + MAIN_W + 10, m["pos"][1])
+    m["side"] = _show(ui, pos, SIDE_W)
+    m["sig_side"] = _sig_side(m)
+
+
 def _main_info(m):
     try:
         return str(m["eng"].main_info())[:32]
@@ -597,7 +701,7 @@ def _main_info(m):
 
 def _sig_main(m):
     pins = _pins_in_order(m)
-    return (G["scale"], tuple(pins), _master_on(m), m["opt_open"],
+    return (G["scale"], tuple(pins), _master_on(m), m["opt_open"], m["side_open"],
             tuple(_state(m, a) for a in pins),
             tuple(hotkeys.get(a, "") for a in pins + [m["master_aid"]]))
 
@@ -613,8 +717,14 @@ def build_main(m):
     mm = getattr(m["eng"], "MASTER", None)
     if mm:
         on = _master_on(m)
+        side = _has_side(m)
+        sw = 56 if side else 0              # room for the side-window button
         ui.button("%s: %s" % (m["name"], "ON" if on else "OFF"), ui.PAD, ui.y,
-                  MAIN_W - 2 * ui.PAD, 28, mm[1], ON_RGB if on else OFF_RGB, m["master_aid"])
+                  MAIN_W - 2 * ui.PAD - sw, 28, mm[1], ON_RGB if on else OFF_RGB, m["master_aid"])
+        if side:
+            ui.button(getattr(m["eng"], "SIDE_BUTTON", "More"), MAIN_W - ui.PAD - sw + ui.GAP,
+                      ui.y, sw - ui.GAP, 28, (lambda: toggle_side(m)),
+                      TAB_RGB if m["side_open"] else None)
         ui.y += 28 + ui.GAP + 2
     items = []
     for aid in _pins_in_order(m):
@@ -771,6 +881,11 @@ def refresh_gumps():
         m = M[name]
         if not m["on"]:
             continue
+        if _open(m["side"]) and hasattr(m["eng"], "refresh_side"):
+            try:
+                m["eng"].refresh_side()
+            except:
+                pass
         try:
             if m["main_status"] is not None:
                 m["main_status"].SetText(txt[:30])
@@ -799,13 +914,20 @@ def update_gumps():
     for name in ORDER:
         m = M[name]
         if not m["on"]:
-            if m["main"] is not None or m["opt"] is not None:
+            if m["main"] is not None or m["opt"] is not None or m["side"] is not None:
                 _save_pos()
                 _dispose(m, "opt")
                 _dispose(m, "main")
+                _dispose(m, "side")
             continue
         if not _open(m["main"]) or _sig_main(m) != m["sig_main"]:
             build_main(m)
+        if _has_side(m) and m["side_open"]:
+            if not _open(m["side"]) or _sig_side(m) != m["sig_side"]:
+                build_side(m)
+        elif m["side"] is not None:
+            _save_pos()
+            _dispose(m, "side")
         if m["opt_open"]:
             if want or not _open(m["opt"]) or _sig_opt(m) != m["sig_opt"]:
                 build_opt(m)
@@ -826,6 +948,11 @@ def _check_closed_by_user():
             m["opt"] = None
             m["opt_open"] = False
             core.pset(_k(name, "OptOpen"), "0")
+            m["sig_main"] = None
+        if m["side"] is not None and not _open(m["side"]):
+            m["side"] = None
+            m["side_open"] = False
+            core.pset(_k(name, "SideOpen"), "0")
             m["sig_main"] = None
 
 
@@ -852,7 +979,10 @@ def run(api, folder, loader):
     _lock_beat()
 
     core.load_pets()
-    for i, (name, modfile) in enumerate(MODULES):
+    # Lets a module turn others ON (a gathering module needs Travel + Gathering).
+    core.services["host"] = {"set_module": lambda n, on: set_module(n, on) if n in M else None,
+                             "is_on": lambda n: n in BACKGROUND or (n in M and M[n]["on"])}
+    for i, (name, modfile, group, first_on) in enumerate(MODULES):
         path = os.path.join(folder, modfile + ".py")
         try:
             eng = loader(path, "%s_%s" % (modfile, G["token"]), {"API": api, "core": core})
@@ -863,8 +993,19 @@ def run(api, folder, loader):
             eng.load()
         except Exception as e:
             core.say("%s load error: %s" % (name, e), core.HUE_ERR)
+        if getattr(eng, "BACKGROUND", False):
+            # a shared service (Travel, Gathering): runs always, other modules show its setup
+            BACKGROUND[name] = eng
+            try:
+                if hasattr(eng, "on_start"):
+                    eng.on_start()
+            except Exception as e:
+                core.say("%s start error: %s" % (name, e), core.HUE_ERR)
+            continue
         ORDER.append(name)
         M[name] = _new_module(name, eng, i)
+        M[name]["group"] = group
+        M[name]["first_on"] = first_on
         for act in getattr(eng, "ACTIONS", []):
             ACTIONS[act[0]] = (act[0], act[1], act[2], act[3], name)
         mm = getattr(eng, "MASTER", None)
@@ -881,6 +1022,7 @@ def run(api, folder, loader):
                      int(round(core.pget_int(_k(MASTER_NAME, "Scale"), SCALE_DEFAULT)
                                / float(SCALE_STEP))) * SCALE_STEP))
     G["pos"] = _pos_from(_k(MASTER_NAME, "Pos"), G["pos"])
+    G["compact"] = core.pget_bool(_k(MASTER_NAME, "Compact"), False)
     load_hotkeys()
     for name in ORDER:
         m = M[name]
@@ -889,8 +1031,10 @@ def run(api, folder, loader):
         t = core.pget(_k(name, "Tab"), "")
         m["tab"] = t if t in (name, TAB_MENU, TAB_KEYS) else name
         m["opt_open"] = core.pget_bool(_k(name, "OptOpen"), False)
+        m["side_pos"] = _pos_from(_k(name, "SidePos"), None)
+        m["side_open"] = core.pget_bool(_k(name, "SideOpen"), True)
         load_pins(m)
-        if core.pget_bool(_k(MASTER_NAME, "On:" + name), True):
+        if core.pget_bool(_k(MASTER_NAME, "On:" + name), m["first_on"]):
             m["on"] = True
             bind_module(name)
         else:
@@ -993,11 +1137,18 @@ def _shutdown():
                 M[name]["eng"].on_stop()
         except:
             pass
+    for eng in BACKGROUND.values():
+        try:
+            if hasattr(eng, "on_stop"):
+                eng.on_stop()
+        except:
+            pass
     if core._pending["p"] is not None:
         core.cancel_target()
     _save_pos()
     for name in ORDER:
         _dispose(M[name], "opt")
         _dispose(M[name], "main")
+        _dispose(M[name], "side")
     _dispose(G, "gump")
     _lock_release()

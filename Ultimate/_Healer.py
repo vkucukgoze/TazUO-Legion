@@ -432,6 +432,12 @@ def heal_amount(spell):
 def pick_heal(m, is_pet=False, emergency=False, lesser_only=False):
     """Return (spell, reason). Weakest spell that covers the need wins."""
     usable = [sp for sp in CFG["HEAL_SPELLS"] if can_cast(sp)]
+    if is_pet:
+        # Pets have big HP pools: the lesser heal (first in HEAL_SPELLS) is
+        # never worth a cast on them - no top-ups, no smart-pick either.
+        if lesser_only:
+            return "", "no lesser heal on pets"
+        usable = [sp for sp in usable if sp != CFG["HEAL_SPELLS"][0]]
     if not usable:
         return "", "no heal castable (skill/mana)"
     if lesser_only:

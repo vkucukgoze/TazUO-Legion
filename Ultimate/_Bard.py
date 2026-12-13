@@ -49,6 +49,9 @@ BARD_EXCLUDED_MOB_NAMES = [
 ]
 
 # Utility checks
+# USE_TOWN_BUFF / USE_BAG_OF_SENDING / USE_TRAPPED_CRATE are only first-run
+# defaults: each is switched on the Bard tab (or by hotkey) and the choice is
+# saved per character.
 USE_TOWN_BUFF         = True
 TOWN_BUFF_NAME        = "Trade Deal"   # partial, case-insensitive buff title match
 USE_ARCANE_FOCUS      = False
@@ -79,6 +82,7 @@ HUE_INFO, HUE_OK, HUE_WARN, HUE_ERR = 88, 68, 52, 33
 
 # ----------------------------- Persistent keys (same as the old script) -----
 KEY_INIT_V2            = "BardAssistant:Unified:InitV2"
+KEY_MASTER_ENABLED     = "BardAssistant:Unified:MasterEnabled"
 KEY_BUFFS_ENABLED      = "BardAssistant:BardBuffs:Enabled"
 KEY_BOOK_SERIAL        = "BardAssistant:BardBuffs:BookSerial"
 KEY_USE_PROVO          = "BardAssistant:AutoBard:UseProvo"
@@ -87,11 +91,14 @@ KEY_PEACE_MODE         = "BardAssistant:AutoBard:PeaceMode"  # "OFF"|"SINGLE"|"A
 KEY_TOGGLE_HOTKEY      = "BardAssistant:Hotkey:Toggle"
 
 # ----------------------------- State ----------------------------------------
-# Auto-Bard master always starts OFF (as in the original, it is not saved).
+# Auto-Bard master: saved per character, restored on the next run (OFF on first run).
 CFG = {"master": False, "buffs": False, "provo": True, "disco": True,
-       "peace": "SINGLE", "book": 0, "crate": USE_TRAPPED_CRATE}
+       "peace": "SINGLE", "book": 0, "crate": USE_TRAPPED_CRATE,
+       "town": USE_TOWN_BUFF, "bos": USE_BAG_OF_SENDING}
 
 KEY_USE_CRATE          = "BardAssistant:Utility:TrappedCrate"
+KEY_USE_TOWN_BUFF      = "BardAssistant:Utility:TownBuff"
+KEY_USE_BOS            = "BardAssistant:Utility:BagOfSending"
 CRATE_WARN_MS          = 60000      # "No trapped crate!" at most once a minute
 _crate = {"warned": 0}
 
@@ -193,12 +200,14 @@ def _save_book(serial):
 
 
 def load():
-    CFG["master"] = False
+    CFG["master"] = core.pget_bool(KEY_MASTER_ENABLED, False)
     CFG["buffs"] = core.pget_bool(KEY_BUFFS_ENABLED, False)
     CFG["provo"] = core.pget_bool(KEY_USE_PROVO, True)
     CFG["disco"] = core.pget_bool(KEY_USE_DISCO, True)
     CFG["peace"] = _norm_peace(core.pget(KEY_PEACE_MODE, "OFF"))
     CFG["crate"] = core.pget_bool(KEY_USE_CRATE, USE_TRAPPED_CRATE)
+    CFG["town"] = core.pget_bool(KEY_USE_TOWN_BUFF, USE_TOWN_BUFF)
+    CFG["bos"] = core.pget_bool(KEY_USE_BOS, USE_BAG_OF_SENDING)
     b = core.pget_int(KEY_BOOK_SERIAL, 0)
     CFG["book"] = b if b > 0 else 0
 
@@ -1136,7 +1145,7 @@ def utility_trappedcrate_step():
 
 
 def utility_townbuff_step():
-    if not USE_TOWN_BUFF:
+    if not CFG["town"]:
         return False
     if not _timer_running("towncheck"):
         if not _buff_up(TOWN_BUFF_NAME):
@@ -1160,7 +1169,7 @@ def utility_arcanefocus_step():
 
 
 def utility_bagofsending_step():
-    if not USE_BAG_OF_SENDING:
+    if not CFG["bos"]:
         return False
     acted = False
 
@@ -1221,6 +1230,7 @@ STEPS = [
 # =============================================================================
 def _toggle_master():
     CFG["master"] = not CFG["master"]
+    core.pset(KEY_MASTER_ENABLED, _b(CFG["master"]))
     if CFG["master"]:
         _head("Auto-Bard: ON", HUE_OK)
     else:
@@ -1262,6 +1272,25 @@ def _toggle_crate():
     core.request_redraw()
 
 
+def _toggle_town():
+    CFG["town"] = not CFG["town"]
+    core.pset(KEY_USE_TOWN_BUFF, _b(CFG["town"]))
+    _timers.pop("towncheck", None)          # warn again right away when turned ON
+    _head("Town buff check: %s" % ("ON" if CFG["town"] else "OFF"),
+          HUE_OK if CFG["town"] else HUE_WARN)
+    core.request_redraw()
+
+
+def _toggle_bos():
+    CFG["bos"] = not CFG["bos"]
+    core.pset(KEY_USE_BOS, _b(CFG["bos"]))
+    _timers.pop("bagofsending", None)
+    _timers.pop("bosuse", None)
+    _head("Bag of Sending: %s" % ("ON" if CFG["bos"] else "OFF"),
+          HUE_OK if CFG["bos"] else HUE_WARN)
+    core.request_redraw()
+
+
 def _peace_single():
     _set_peace_mode("OFF" if CFG["peace"] == "SINGLE" else "SINGLE")
     core.request_redraw()
@@ -1299,6 +1328,8 @@ ACTIONS = [
     ("bard_pick_book",    "Bard", "Pick Mastery book",    core.queue(_pick_book)),
     ("bard_clear_memory", "Bard", "Clear bard targets",   _clear_bard_memory),
     ("bard_crate",        "Bard", "Trapped crate ON/OFF", _toggle_crate),
+    ("bard_town",         "Bard", "Town buff check ON/OFF", _toggle_town),
+    ("bard_bos",          "Bard", "Bag of Sending ON/OFF", _toggle_bos),
 ]
 
 # Main menu: the big global ON/OFF button, and colours for pinned toggles.
@@ -1312,7 +1343,8 @@ def action_state(aid):
             "bard_peace_off": CFG["peace"] == "OFF",
             "bard_peace_single": CFG["peace"] == "SINGLE",
             "bard_peace_aoe": CFG["peace"] == "AOE",
-            "bard_crate": CFG["crate"]}.get(aid)
+            "bard_crate": CFG["crate"],
+            "bard_town": CFG["town"], "bard_bos": CFG["bos"]}.get(aid)
 
 
 # =============================================================================
@@ -1369,8 +1401,13 @@ def build_tab(ui):
              ("Clear targets", _clear_bard_memory, None, "bard_clear_memory")], cols=2)
 
     ui.heading("Utility")
-    ui.grid([("Trapped crate: %s" % ("ON" if CFG["crate"] else "OFF"), _toggle_crate,
-              ui.ON if CFG["crate"] else ui.OFF, "bard_crate")], cols=1)
+    def util(label, val, cb, aid):
+        return ("%s: %s" % (label, "ON" if val else "OFF"), cb,
+                ui.ON if val else ui.OFF, aid)
+
+    ui.grid([util("Town buff check", CFG["town"], _toggle_town, "bard_town"),
+             util("Bag of Sending", CFG["bos"], _toggle_bos, "bard_bos"),
+             util("Trapped crate", CFG["crate"], _toggle_crate, "bard_crate")], cols=1)
 
     txt = _status_text()
     _ui["status"] = ui.text_row(txt)
@@ -1393,4 +1430,4 @@ def refresh_tab():
 
 def tab_signature():
     return (CFG["master"], CFG["buffs"], CFG["provo"], CFG["disco"], CFG["peace"],
-            CFG["book"], _buff["mastery"], CFG["crate"])
+            CFG["book"], _buff["mastery"], CFG["crate"], CFG["town"], CFG["bos"])

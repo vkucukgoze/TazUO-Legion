@@ -6,17 +6,32 @@
 #            manual pet spells, Combat Training, Mount
 #   Healer - heals and cures you, your pets, your party and other players
 #   Bard   - Provocation, Discordance, Peacemaking, mastery buffs, utility items
+#   Melee  - auto-attack nearest enemy, Chivalry buffs, weapon specials,
+#            Evasion / Confidence, trapped pouch
+# Background services (no window, always running; their setup is shown in the
+# Options of the gathering modules):
+#   Travel     - runebook / runic atlas / rune travel: Recall, charges, Gate,
+#                Sacred Journey, Mark; Home
+#   Gathering  - shared library: item definitions, weights, moves between
+#                you / pack animal / containers / ground, unloading to chests,
+#                logs->boards, smelting, fish chopping, home trips
+# Gathering (heading in the master menu):
+#   Lumberjack, Mining, Fishing - the gathering loops (one runs at a time;
+#                turning one ON starts it; an empty route asks for a book)
 #
 # All modules run in ONE loop with ONE priority list, so they never fight over
 # the target cursor and the most urgent task always goes first:
 #   instrument prompt > your clicks/hotkeys > Healer self (emergency, poison) >
-#   pets (res, bandage, Gift of Renewal, cure, heal) > self heal > Bard provo/
-#   disco/peace > Tamer keep-taming > self curse > party, others > Bard utility,
-#   buffs > Healing Stone upkeep.
+#   Melee paralyze pouch > pets (res, bandage, Gift of Renewal, cure, heal) >
+#   self heal > Melee Evasion/Confidence > Bard provo/disco/peace > Melee attack,
+#   buffs, specials > Tamer keep-taming > self curse > party, others > Bard
+#   utility, buffs > Healing Stone upkeep > Gathering item jobs > gathering loops.
+#   (A Travel trip in progress is advanced first of all.)
 # Tasks that need different things (a bandage, a skill, a spell) still run at
 # the same time.
 #
-# The modules (_panel_*.py, _Tamer.py, _Healer.py, _Bard.py) must stay next to
+# The modules (_panel_*.py, _Tamer.py, _Healer.py, _Bard.py, _Melee.py, _Travel.py,
+# _Gathering.py, _Lumberjack.py, _Mining.py, _Fishing.py) must stay next to
 # this file; the leading "_" keeps them out of TazUO's script list.
 # ============================================================================
 

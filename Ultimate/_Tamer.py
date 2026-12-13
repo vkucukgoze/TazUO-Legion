@@ -113,13 +113,39 @@ def _nearest_hostile():
     return None
 
 
+def _send_kill(serial):
+    """'<pet|all> kill' and click the target."""
+    m = core.mob(serial)
+    if m is None:
+        core.head("Target is gone", core.HUE_WARN)
+        return
+    text = "%s kill" % _prefix()
+    if not core.begin("Kill: %s" % (m.Name or "target"), lambda: API.Msg(text), [serial]):
+        _busy_msg()
+
+
+def _kill_after_honor(serial):
+    core.run_now(_send_kill, serial)    # your action: runs next tick, ahead of automation
+
+
 def cmd_kill_nearest():
     m = _nearest_hostile()
     if m is None:
         core.head("No hostile in range", core.HUE_WARN)
         return
-    text = "%s kill" % _prefix()
-    if not core.begin("Kill: %s" % (m.Name or "target"), lambda: API.Msg(text), [m.Serial]):
+    # Honor first (core setting); the kill order follows Honor's click.
+    if core.honor_first(m, _kill_after_honor, 0):
+        return
+    _send_kill(int(m.Serial))
+
+
+def cmd_kill_pick():
+    """Honor ON: you pick the target with Honor's cursor, then the pets get
+    the kill order on it. Honor OFF: the server's kill cursor as before."""
+    if not core.honor_enabled():
+        cmd_pick("kill")
+        return
+    if not core.honor_pick(_kill_after_honor, "Kill"):
         _busy_msg()
 
 
@@ -295,7 +321,7 @@ ACTIONS = [
     ("stay",        "Commands", "Stay",          Q(say_cmd, "stay")),
     ("stop",        "Commands", "Stop",          Q(say_cmd, "stop")),
     ("drop",        "Commands", "Drop",          Q(say_cmd, "drop")),
-    ("kill_pick",   "Commands", "Kill (pick)",   Q(cmd_pick, "kill")),
+    ("kill_pick",   "Commands", "Kill (pick)",   Q(cmd_kill_pick)),
     ("kill_near",   "Commands", "Kill Nearest",  Q(cmd_kill_nearest)),
     ("follow_pick", "Commands", "Follow (pick)", Q(cmd_pick, "follow")),
     ("friend",      "Commands", "Friend",        Q(cmd_named, "friend")),
@@ -318,6 +344,7 @@ ACTIONS = [
     ("next_pet",    "Other",    "Next Pet",      lambda: cycle_pet(1)),
     ("prev_pet",    "Other",    "Prev Pet",      lambda: cycle_pet(-1)),
     ("scope",       "Other",    "Orders All/Sel", toggle_scope),
+    ("honor",       "Other",    "Honor first",   core.toggle_honor),
 ]
 _ACT = dict((a[0], a) for a in ACTIONS)
 
@@ -355,7 +382,7 @@ def tab_signature():
     if st["release_armed_at"] and not _armed():
         st["release_armed_at"] = 0
     return (tuple(m.Serial for m in core.scan_pets()[:MAX_PET_ROWS]), st["selected"],
-            st["scope_all"], st["keep_taming"], _armed())
+            st["scope_all"], st["keep_taming"], _armed(), core.honor_enabled())
 
 
 def action_state(aid):
@@ -364,6 +391,8 @@ def action_state(aid):
         return st["keep_taming"]
     if aid == "scope":
         return not st["scope_all"]
+    if aid == "honor":
+        return core.honor_enabled()
     if aid == "release" and _armed():
         return "arm"
     return None
@@ -411,6 +440,7 @@ def build_tab(ui):
 
     ui.heading("Commands")
     _grid(ui, "Commands")
+    ui.toggles([("Honor before Kill", core.honor_enabled(), core.toggle_honor, "honor")], cols=1)
     ui.heading("Skills")
     _grid(ui, "Skills", skip=("keep_tame",))
     ui.toggles([("Keep Tame", st["keep_taming"], toggle_keep_taming, "keep_tame")], cols=1)
