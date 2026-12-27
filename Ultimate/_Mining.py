@@ -31,8 +31,7 @@ NAME = "Mining"
 K = "Mining:"
 
 SWING_WAIT_MS = 1300            # original: 300 + 500 + 500 ms per swing
-MINE_MARGIN = 50                # stop swinging at Weight + 50 > Max
-DUMP_MARGIN = 176               # after smelting: home at Weight + 176 >= Max
+PET_MARGIN = 176                # pack animal this close to its limit = full (before travel)
 MINE_DONE = ["there is no metal here to mine", "target cannot be seen",
              "you can't mine there", "you cannot mine", "can't mine that",
              "no harvestable resources"]      # "There are no harvestable resources nearby"
@@ -43,14 +42,13 @@ CRAFT_TINKER_TOOLS = 63
 CRAFT_PICKAXE = 323
 CRAFT_CLOSE = 0
 CRAFT_CONFIRM_BTN = 1
-CRAFT_GUMP_ID = 0               # 0 = learn it the first time
 CRAFT_WAIT_MS = 1500
 
 L = None
 R = None
 st = {"swing_t": 0, "craft": None, "craft_gid": 0, "travel_fails": 0, "restock_trip": False,
       "dismounts": 0, "followed": False, "resume": "mine", "tools_tried": False}
-opt = {"spares": True, "tool_count": 3}
+opt = {"spares": True, "tool_count": 3, "weight_limit": 0}    # 0 = your max weight
 BOOK_SLOTS = 16                 # a runebook added to the route; atlases are detected (48)
 route = {"r": None}
 tracker = {"t": None}
@@ -59,6 +57,25 @@ _w = {"status": None}
 
 def T():
     return core.service("travel")
+
+
+def _wmax():
+    """The weight Mining works up to: your Weight limit setting, or your max
+    weight when it is 0 (off) or higher than your max."""
+    m = int(API.Player.WeightMax)
+    lim = opt["weight_limit"]
+    return min(lim, m) if lim > 0 else m
+
+
+def _heavy():
+    """At (or over) the weight limit."""
+    return API.Player.Weight >= _wmax()
+
+
+def _set_weight_limit(v):
+    v = max(0, min(5000, int(v)))
+    set_opt("weight_limit", v)
+    core.head("Mining weight limit: %s" % (v if v else "your max weight"), core.HUE_OK)
 
 
 # ----------------------------- control --------------------------------------
@@ -76,7 +93,7 @@ def start():
     st["tools_tried"] = False
     if core.has_target() and not core.pending_label():
         core.cancel_target()            # a cursor left open from before blocks mining
-    st["craft_gid"] = core.pget_int(K + "CraftGump", CRAFT_GUMP_ID)
+    st["craft_gid"] = 0
     tracker["t"].snapshot()
     gains["g"].session()
     if not route["r"].total():
@@ -231,11 +248,11 @@ def _pre_travel():
     pack animal nearly full -> home; low on tools -> home for the Tools chest.
     A home trip lands straight on the next spot, so it replaces the teleport."""
     p = API.Player
-    if p.Weight + DUMP_MARGIN >= p.WeightMax:
+    if _heavy():
         return "smelt", "heavy - emptying before travel"
     if _pet() and L.pet_mobile() is not None:
         free = L.pet_free()
-        if free is not None and free < DUMP_MARGIN:
+        if free is not None and free < PET_MARGIN:
             return "home", "pack animal full - home before travel"
     if _tools_chest() and _tools_short():
         if not st["tools_tried"]:
@@ -275,7 +292,7 @@ def _need_spare():
 def s_mine():
     st["resume"] = "mine"
     p = API.Player
-    if p.Weight + MINE_MARGIN > p.WeightMax:
+    if _heavy():
         return R.go("smelt")
     spare = _need_spare()
     if spare:
@@ -345,7 +362,7 @@ def _after_unload():
     """Light enough -> carry on; still heavy -> everything onto the pack
     animal, or home."""
     p = API.Player
-    if p.Weight + DUMP_MARGIN < p.WeightMax:
+    if not _heavy():
         return R.go(st["resume"])
     R.go("load_pet" if _pet() and L.pet_mobile() is not None else "home")
 
@@ -408,7 +425,7 @@ def s_load_pet():
     def done(res):
         tracker["t"].snapshot()          # what left the backpack is not a loss
         p = API.Player
-        if res.get("full") or p.Weight + DUMP_MARGIN >= p.WeightMax:
+        if res.get("full") or _heavy():
             R.say("pack animal full - going home" if res.get("full")
                   else "still heavy - going home")
             R.go("home")
@@ -441,7 +458,7 @@ def s_home():
         tracker["t"].snapshot()
         st["dismounts"] = 0
         p = API.Player
-        if p.Weight + DUMP_MARGIN >= p.WeightMax and L.count(API.Backpack, L.ORE):
+        if _heavy() and L.count(API.Backpack, L.ORE):
             # Ore stays with you, so another trip would not help: smelting is
             # not working (no fire beetle / forge set or in reach).
             return stop("still too heavy with ore - check the fire beetle, then restart")
@@ -480,13 +497,23 @@ def s_home():
 
 
 # ----- crafting a spare tool (non-blocking version of the original) -----
+def _tinker_menu():
+    """(Crafting service, its tinkering menu). The trainers' menu detection is
+    used: UOAlive changes the gump id now and then, so none is saved here."""
+    C = core.service("crafting")
+    return (C, C.TINKER["g"]) if C is not None else (None, None)
+
+
 def s_craft_open():
     tools = L.find_tool([L.TINKER_TOOLS])
     if tools is None:
         return R.go("mine")
-    if st["craft_gid"] and API.HasGump(st["craft_gid"]):
-        API.CloseGump(st["craft_gid"])
-    st["craft"]["before"] = L.gump_ids()
+    C, menu = _tinker_menu()
+    if menu is None:
+        return _craft_failed("Crafting module missing")
+    menu.close()
+    st["craft_gid"] = 0
+    st["craft"]["marks"] = C.gump_marks()
     API.UseObject(int(tools.Serial))
     st["craft"]["deadline"] = L.now() + 8000
     R.say("crafting a spare tool")
@@ -494,15 +521,10 @@ def s_craft_open():
 
 
 def _craft_gump_now():
-    gid = st["craft_gid"]
+    gid = _tinker_menu()[1].find(st["craft"]["marks"])
     if gid:
-        return gid if API.HasGump(gid) else 0
-    for g in L.gump_ids():
-        if g not in st["craft"].get("before", []):
-            st["craft_gid"] = g
-            core.pset(K + "CraftGump", g)
-            return g
-    return 0
+        st["craft_gid"] = gid
+    return gid
 
 
 def s_craft_gump():
@@ -515,7 +537,8 @@ def s_craft_gump():
     btn = c["buttons"].pop(0)
     if not c["buttons"]:
         c["before"] = L.gump_ids()      # to spot a confirm gump that appears next
-    API.ReplyGump(btn, gid)
+    if not core.reply_gump(btn, gid):
+        return _craft_failed("the tinkering gump has no button %d" % btn)
     if c["buttons"]:
         c["deadline"] = L.now() + 8000
         return R.go("craft_gump", 600)
@@ -528,8 +551,8 @@ def s_craft_confirm():
     before = st["craft"].get("before", [])
     for g in L.gump_ids():
         if g != st["craft_gid"] and g not in before:
-            API.ReplyGump(CRAFT_CONFIRM_BTN, g)
-            break
+            if core.reply_gump(CRAFT_CONFIRM_BTN, g):   # only if it has that button
+                break
     R.go("craft_close", CRAFT_WAIT_MS)
 
 
@@ -604,6 +627,7 @@ def load():
     R = L.Runner(NAME)
     opt["spares"] = core.pget_bool(K + "spares", True)
     opt["tool_count"] = max(1, min(10, core.pget_int(K + "tool_count", 3)))
+    opt["weight_limit"] = max(0, core.pget_int(K + "weight_limit", 0))
     route["r"] = L.Route(K + "Route")
     tracker["t"] = L.Tracker(K + "Gains", _gain_key)
     gains["g"] = L.GainsTable(tracker["t"], _gains_sections())
@@ -636,7 +660,6 @@ def build_tab(ui):
     ui.heading("Route (mining runebooks / atlases, in order)")
     route["r"].draw(ui, Q(lambda: L.route_add(route["r"], BOOK_SLOTS)))
     ui.text_row(route["r"].text())
-    ui.heading("Going home")
     _, why = L.home_book()
     ui.text_row(("Home: %s" % why)[:44] if why else "Home: Travel's Home book; back via route book")
     t = T()
@@ -644,11 +667,19 @@ def build_tab(ui):
         t["draw_setup"](ui)
     L.draw_setup(ui, rows=("fire_beetle", "pet"), roles=("metal", "ore", "gems", "default", "tools"),
                  pet_limit=True, ride_toggle=False)
-    ui.toggles([("Spare tools", opt["spares"], lambda: set_opt("spares", not opt["spares"]))],
-               cols=1)
-    ui.stepper("Tools from chest: keep %d" % opt["tool_count"],
-               lambda: set_opt("tool_count", max(1, opt["tool_count"] - 1)),
-               lambda: set_opt("tool_count", min(10, opt["tool_count"] + 1)))
+    ui.heading("Weight")
+    ui.number_field("Weight limit (0 = max %d)" % int(API.Player.WeightMax),
+                    opt["weight_limit"], _set_weight_limit)
+    ui.text_row(("Smelts / unloads at %d stones" % _wmax())[:44])
+    # [Spare tools: ON] [Keep tools  n][-][+]
+    half = (ui.W - 2 * ui.PAD - ui.GAP) / 2.0
+    sp = ui.toggle_item("Spare tools", opt["spares"], lambda: set_opt("spares", not opt["spares"]))
+    ui.button(sp[0], ui.PAD, ui.y, half, 22, sp[1], sp[2])
+    ui.stepper_at("Keep tools", "%d" % opt["tool_count"],
+                  lambda: set_opt("tool_count", max(1, opt["tool_count"] - 1)),
+                  lambda: set_opt("tool_count", min(10, opt["tool_count"] + 1)),
+                  ui.PAD + half + ui.GAP, half)
+    ui.y += 25
     if not _tools_chest():
         ui.text_row("Set the Tools chest (at home) to restock tools")
     ui.grid([(a[2], a[3], None, a[0]) for a in ACTIONS if a[0] in ("mi_home", "mi_next", "mi_smelt")],

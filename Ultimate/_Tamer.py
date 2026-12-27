@@ -402,7 +402,7 @@ DEFAULT_PINS = ["come", "follow_me", "guard_me", "stay", "kill_pick", "kill_near
                 "vet", "lore_pet", "next_pet"]
 
 
-def _grid(ui, group, skip=()):
+def _grid(ui, group, skip=(), extra=()):
     items = []
     for aid, g, text, cb in ACTIONS:
         if g != group or aid in skip:
@@ -411,13 +411,13 @@ def _grid(ui, group, skip=()):
         if aid == "release" and _armed():
             text, rgb = "CONFIRM?", ui.ARM
         items.append((text, cb, rgb, aid))
-    ui.grid(items, cols=3)
+    ui.grid(items + list(extra), cols=3)
 
 
 def build_tab(ui):
     pets = core.scan_pets()[:MAX_PET_ROWS]
     _w["pets"] = []
-    _w["foll"] = ui.label("Followers -/-", ui.W - ui.PAD - 90, ui.y, 12, ui.C_DIM)
+    _w["foll"] = ui.label("Followers -/-", ui.PAD, ui.y, 12, ui.C_DIM, ui.W - 2 * ui.PAD, "right")
     ui.heading("Pets  (click to select)")
     if not pets:
         ui.text_row("No pets nearby")
@@ -425,25 +425,26 @@ def build_tab(ui):
         sel = m.Serial == st["selected"]
         row = ui.box(ui.PAD, ui.y, ui.W - 2 * ui.PAD, 20, ui.C_SEL if sel else ui.C_ROW)
         lbl = ui.label(core.pet_name(m)[:16], ui.PAD + 4, ui.y + 3, 12)
-        bar = ui.progress(ui.W - ui.PAD - 96, ui.y + 6, 90, 8)
+        bar = ui.progress(ui.W - ui.PAD - 84, ui.y + 7, 80, 6)
         cb = (lambda s=m.Serial: select_pet(s))
         for c in (row, lbl, bar):
             ui.click(c, cb)
         _w["pets"].append((m.Serial, lbl, bar))
         ui.y += 22
-    ui.y += 4
+    ui.y += 2
 
     sel = _selected()
     scope = "Orders to: ALL PETS" if st["scope_all"] else \
         "Orders to: %s" % (core.pet_name(sel) if sel else "(none)")
-    ui.grid([(scope, toggle_scope, None if st["scope_all"] else ui.ON, "scope")], cols=1)
+    ui.grid([(scope, toggle_scope, None if st["scope_all"] else ui.ON, "scope"),
+             ui.toggle_item("Honor before Kill", core.honor_enabled(), core.toggle_honor,
+                            "honor")], cols=2)
 
     ui.heading("Commands")
     _grid(ui, "Commands")
-    ui.toggles([("Honor before Kill", core.honor_enabled(), core.toggle_honor, "honor")], cols=1)
     ui.heading("Skills")
-    _grid(ui, "Skills", skip=("keep_tame",))
-    ui.toggles([("Keep Tame", st["keep_taming"], toggle_keep_taming, "keep_tame")], cols=1)
+    _grid(ui, "Skills", skip=("keep_tame",),
+          extra=[ui.toggle_item("Keep Tame", st["keep_taming"], toggle_keep_taming, "keep_tame")])
     ui.text_row("Auto pet healing: Healer module")
     refresh_tab()
 

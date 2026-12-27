@@ -883,13 +883,11 @@ def draw_setup(ui):
     ui.grid([(label, (lambda m=m: set_method(m)), ui.ON if st["method"] == m else None)
              for m, label in METHODS], cols=4)
     h = saved.get("home")
-    bw = 46
-    ui.box(ui.PAD, ui.y, ui.W - 2 * ui.PAD - bw - 4, 22, ui.C_SEL if h else ui.C_ROW)
-    ui.label(("Home: %s" % _dest_text(h).split(": ", 1)[-1])[:32], ui.PAD + 4, ui.y + 4, 11)
-    ui.button("Set", ui.W - ui.PAD - bw, ui.y, bw, 22, core.queue(pick_home))
-    ui.y += 25
+    ui.pick_row(("Home: %s" % _dest_text(h).split(": ", 1)[-1])[:36], bool(h),
+                core.queue(pick_home), None)
     if h and h["kind"] == "book":
-        ui.stepper("Home slot %d" % h["slot"], lambda: home_slot(-1), lambda: home_slot(1))
+        ui.steppers([("Home slot", "%d" % h["slot"], lambda: home_slot(-1),
+                      lambda: home_slot(1))], cols=1)
     ui.grid([("Btns: %s" % _layout_text(st["layout"]), toggle_default_layout),
              ("Go Home", core.queue(go_saved, "home")),
              ("Cancel Trip", cancel_user, ui.OFF)], cols=3)

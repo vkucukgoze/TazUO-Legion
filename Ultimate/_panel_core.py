@@ -43,6 +43,7 @@
 
 API = globals().get("API")   # injected by Ultimate.py; LegionScripts\API.py is only an IntelliSense stub
 import time
+import re
 
 # ----------------------------- tunables -------------------------------------
 TARGET_TIMEOUT_MS   = 4000      # give up on a target cursor after this
@@ -87,6 +88,88 @@ _redraw = {"want": True}
 # Modules that offer functions to other modules register them here, e.g.
 # services["travel"] = {"go": ..., "busy": ...} (see _Travel.py).
 services = {}
+# Gump serials of Ultimate's own windows. Scripts that look for a server gump
+# by its text must skip these: a button reply to one of them reaches the
+# server as a reply to a gump it never sent, and the server drops the client.
+own_gumps = set()
+
+
+def gump_serial(g):
+    """A gump's serial (0 if unknown)."""
+    for obj in (g, getattr(g, "Gump", None)):
+        try:
+            v = getattr(obj, "ServerSerial", None) if obj is not None else None
+            if v:
+                return int(v)
+        except:
+            pass
+    return 0
+
+
+def server_gump_ids():
+    """Ids of the gumps the server sent that are open now (never Ultimate's
+    own windows or other script-made gumps)."""
+    ids = []
+    try:
+        for g in API.GetAllGumps() or []:
+            if getattr(g, "IsFromServer", True) is False:
+                continue
+            v = gump_serial(g)
+            if v and v not in own_gumps and v not in ids:
+                ids.append(v)
+    except:
+        pass
+    return ids
+
+
+_BUTTON_RE = re.compile(r"\{\s*(?:button|buttontileart)\s+([^}]*)\}", re.I)
+
+
+def gump_buttons(gid):
+    """Button ids of an open server gump, read from the layout the server sent
+    ({ button x y up down type page id }). None if the layout can't be read."""
+    try:
+        g = API.GetGump(int(gid))
+    except:
+        g = None
+    if g is None:
+        return None
+    text = None
+    for obj in (g, getattr(g, "Gump", None)):
+        try:
+            text = getattr(obj, "PacketGumpText", None) if obj is not None else None
+        except:
+            text = None
+        if text:
+            break
+    if not text:
+        return None
+    ids = set()
+    for m in _BUTTON_RE.finditer(str(text)):
+        parts = m.group(1).split()
+        if len(parts) >= 7:
+            try:
+                ids.add(int(parts[6]))
+            except:
+                pass
+    return ids or None           # no buttons found: treat the layout as unreadable
+
+
+def reply_gump(button, gid):
+    """API.ReplyGump, but only with a button the gump really has: ServUO-based
+    shards disconnect a client that answers a gump with a button it doesn't
+    have ("socket error"). 0 (close) is always fine. When the layout can't be
+    read the reply is sent as before. Returns True if it was sent."""
+    button = int(button)
+    if button != 0:
+        ids = gump_buttons(gid)
+        if ids is not None and button not in ids:
+            return False
+    try:
+        API.ReplyGump(button, int(gid))
+        return True
+    except:
+        return False
 
 
 def service(name):

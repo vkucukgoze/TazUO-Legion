@@ -1370,16 +1370,15 @@ def _book_text():
 def build_tab(ui):
     on = CFG["master"]
     full_w = ui.W - 2 * ui.PAD
-    ui.button("Auto-Bard: ON" if on else "Auto-Bard: OFF", ui.PAD, ui.y, full_w, 26,
+    ui.button("Auto-Bard: ON" if on else "Auto-Bard: OFF", ui.PAD, ui.y, full_w, 24,
               _toggle_master, ui.ON if on else ui.OFF, "bard_master")
-    ui.y += 26 + ui.GAP + 4
+    ui.y += 27
 
     def tog(label, val, cb, aid):
         # configured ON but Auto-Bard OFF -> amber "hold" like the old gump
         rgb = (ui.ON if on else ui.ARM) if val else ui.OFF
         return ("%s: %s" % (label, "ON" if val else "OFF"), cb, rgb, aid)
 
-    ui.heading("Auto-Bard")
     ui.grid([tog("Buffs", CFG["buffs"], _toggle_buffs, "bard_buffs"),
              tog("Provo", CFG["provo"], _toggle_provo, "bard_provo"),
              tog("Disco", CFG["disco"], _toggle_disco, "bard_disco")], cols=3)
@@ -1395,8 +1394,7 @@ def build_tab(ui):
              ("Single", _peace_single, pm("SINGLE"), "bard_peace_single"),
              ("AoE", _peace_aoe, pm("AOE"), "bard_peace_aoe")], cols=3)
 
-    ui.heading("Mastery book")
-    ui.text_row(_book_text(), ui.C_TEXT if CFG["book"] else ui.C_DIM)
+    ui.text_row("Mastery " + _book_text(), ui.C_TEXT if CFG["book"] else ui.C_DIM)
     ui.grid([("Pick Mastery book", core.queue(_pick_book), None, "bard_pick_book"),
              ("Clear targets", _clear_bard_memory, None, "bard_clear_memory")], cols=2)
 
@@ -1405,9 +1403,9 @@ def build_tab(ui):
         return ("%s: %s" % (label, "ON" if val else "OFF"), cb,
                 ui.ON if val else ui.OFF, aid)
 
-    ui.grid([util("Town buff check", CFG["town"], _toggle_town, "bard_town"),
-             util("Bag of Sending", CFG["bos"], _toggle_bos, "bard_bos"),
-             util("Trapped crate", CFG["crate"], _toggle_crate, "bard_crate")], cols=1)
+    ui.grid([util("Town check", CFG["town"], _toggle_town, "bard_town"),
+             util("Sending bag", CFG["bos"], _toggle_bos, "bard_bos"),
+             util("Trap crate", CFG["crate"], _toggle_crate, "bard_crate")], cols=3)
 
     txt = _status_text()
     _ui["status"] = ui.text_row(txt)

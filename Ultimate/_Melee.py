@@ -495,7 +495,8 @@ def main_info():
 
 # ----------------------------- tab ------------------------------------------
 def build_tab(ui):
-    ui.toggles([("Auto-Melee", CFG["master"], _toggle_master, "melee_master")], cols=1)
+    ui.grid([ui.toggle_item("Auto-Melee", CFG["master"], _toggle_master, "melee_master"),
+             ("Attack nearest", core.queue(attack_nearest), None, "melee_attack")], cols=2)
     ui.text_row(_weapon_text()[:44], ui.C_TEXT)
     ui.heading("Buffs")
     ui.toggles([(label, CFG[k], _toggle_cb(k), "melee_" + k[4:])
@@ -508,7 +509,6 @@ def build_tab(ui):
     ui.toggles([(label, CFG[k], _toggle_cb(k), "melee_" + k[4:])
                 for k, label, _d in TOGGLES[7:]]
                + [("Honor first", core.honor_enabled(), core.toggle_honor, "melee_honor")], cols=2)
-    ui.grid([("Attack nearest", core.queue(attack_nearest), None, "melee_attack")], cols=1)
     ui.text_row("Cures / Close Wounds: Healer module")
 
 

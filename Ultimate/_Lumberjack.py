@@ -6,8 +6,8 @@
 #
 # Loop: travel to the next route spot -> pick one of the 4 nearest trees that
 # is not depleted (saved 20 min memory of the 4x3 wood area, kept across
-# restarts) -> walk next to it -> chop until "not
-# enough wood" -> next tree. When heavy: logs -> boards, boards/logs onto the
+# restarts) and at least 4 tiles away from you -> walk next to it -> chop with
+# the axe targeting yourself (as Mining) until "not enough wood" -> next tree. When heavy: logs -> boards, boards/logs onto the
 # pack animal; pack animal full -> home trip (Travel Home, everything to the
 # chests) -> next route spot.
 # 12 failures in a row on one tree stop the module (as the original did, so
@@ -20,6 +20,7 @@ core = globals().get("core")
 NAME = "Lumberjack"
 K = "Lumberjack:"
 
+NEXT_TREE_MIN = 4               # next tree is at least this many tiles away
 CHOP_TIMEOUT_MS = 10000
 CHOP_DELAY_MS = 1000
 MAX_FAILS = 12
@@ -27,7 +28,7 @@ WALK_TIMEOUT_MS = 15000
 SIDE_TIMEOUT_MS = 8000
 
 CHOP_OK = ["you chop some", "you put some"]
-CHOP_DEPLETED = ["not enough wood here"]
+CHOP_DEPLETED = ["not enough wood here", "no harvestable resources"]   # "There are no harvestable resources nearby." (as Mining)
 CHOP_FAR = ["that is too far away", "cannot be seen"]
 CHOP_FAIL = ["fail to produce any useable wood"]
 
@@ -218,24 +219,29 @@ def s_scan():
     found = L.scan_statics(L.TREES, opt["radius"])
     trees = [t for t in found
              if not m.cooling(t[0], t[1]) and (t[0], t[1]) not in st["unreach"]]
-    skipped = len(found) - len(trees)
-    if not trees:
-        if found:
+    # the next tree is at least NEXT_TREE_MIN tiles from where you stand now
+    p = API.Player
+    far = [t for t in trees if max(abs(t[0] - p.X), abs(t[1] - p.Y)) >= NEXT_TREE_MIN]
+    skipped = len(found) - len(far)
+    if not far:
+        if found and not trees:
             soon = min(m.left_min(t[0], t[1]) for t in found)
             R.say("all %d trees here are empty (first back in %d min)" % (len(found), soon))
+        elif trees:
+            R.say("no tree %d+ tiles away" % NEXT_TREE_MIN)
         if route["r"].current() is None:
             return stop("no trees left here")
         R.say("no trees left - next spot")
         route["r"].advance()
         return R.go("travel")
     import random
-    st["tree"] = random.choice(trees[:4])
+    st["tree"] = random.choice(far[:4])
     st["fails"] = 0
     st["far"] = 0
     st["sides"] = []
     st["walk_t"] = 0
-    R.say("tree at %d,%d (%d ok, %d empty skipped)" %
-          (st["tree"][0], st["tree"][1], len(trees), skipped))
+    R.say("tree at %d,%d (%d ok, %d empty/too close skipped)" %
+          (st["tree"][0], st["tree"][1], len(far), skipped))
     R.go("walk")
 
 
@@ -297,8 +303,9 @@ def s_chop():
         else:
             R.go("chop", CHOP_DELAY_MS)
 
-    if core.use_item(int(axe.Serial), target=(t[0], t[1], t[2], t[3]), label="Chop",
-                     on_fail=failed):
+    # Like Mining: the axe targets yourself (you stand next to the tree; the shard
+    # chops from where you are, no tile target).
+    if core.use_item(int(axe.Serial), target="self", label="Chop", on_fail=failed):
         st["chop_t"] = n
         R.go("chop_wait", 200)
 
@@ -478,12 +485,12 @@ def build_tab(ui):
                 ("Travel first", opt["first_tp"], lambda: set_opt("first_tp", not opt["first_tp"])),
                 ("Player alert", opt["alert"], lambda: set_opt("alert", not opt["alert"])),
                 ("Skip 4x3 area", opt["area"], lambda: set_opt("area", not opt["area"]))], cols=2)
-    ui.stepper("Scan radius %d" % opt["radius"],
-               lambda: set_opt("radius", max(5, opt["radius"] - 5)),
-               lambda: set_opt("radius", min(40, opt["radius"] + 5)))
-    ui.stepper("Tree respawn %d min" % opt["cooldown_min"],
-               lambda: set_opt("cooldown_min", max(20, opt["cooldown_min"] - 5)),
-               lambda: set_opt("cooldown_min", opt["cooldown_min"] + 5))
+    ui.steppers([("Radius", "%d" % opt["radius"],
+                  lambda: set_opt("radius", max(5, opt["radius"] - 5)),
+                  lambda: set_opt("radius", min(40, opt["radius"] + 5))),
+                 ("Respawn", "%dm" % opt["cooldown_min"],
+                  lambda: set_opt("cooldown_min", max(20, opt["cooldown_min"] - 5)),
+                  lambda: set_opt("cooldown_min", opt["cooldown_min"] + 5))], cols=2)
     ui.grid([(a[2].replace(" ON/OFF", ""), a[3], None, a[0]) for a in ACTIONS
              if a[0] in ("lj_home", "lj_next", "lj_forget")], cols=3)
     t = T()

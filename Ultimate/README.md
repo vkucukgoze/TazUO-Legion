@@ -1,6 +1,6 @@
 # Ultimate: Tamer / Healer / Bard / Melee / Gathering for TazUO
 
-A [TazUO](https://github.com/PlayTazUO/TazUO) Legion script that runs **Tamer**, **Healer**, **Bard** and **Melee** modules together, plus the gathering modules **Lumberjack**, **Mining** and **Fishing**. Every task from every module is in one priority list, so they never fight over targets: a heal never clicks the mob you were provoking.
+A [TazUO](https://github.com/PlayTazUO/TazUO) Legion script that runs **Tamer**, **Healer**, **Bard** and **Melee** modules together, plus the gathering modules **Lumberjack**, **Mining** and **Fishing** and the crafting trainers **Tailoring**, **Carpentry**, **Blacksmithy** and **Tinkering**. Every task from every module is in one priority list, so they never fight over targets: a heal never clicks the mob you were provoking.
 
 - [Install](#install)
 - [Windows](#windows)
@@ -15,6 +15,7 @@ A [TazUO](https://github.com/PlayTazUO/TazUO) Legion script that runs **Tamer**,
   - [Lumberjack module](#lumberjack-module)
   - [Mining module](#mining-module)
   - [Fishing module](#fishing-module)
+- [Crafting](#crafting)
 - [Files](#files)
 - [Troubleshooting](#troubleshooting)
 - [Credits](#credits)
@@ -36,6 +37,12 @@ A [TazUO](https://github.com/PlayTazUO/TazUO) Legion script that runs **Tamer**,
    TazUO\LegionScripts\Ultimate\_Lumberjack.py
    TazUO\LegionScripts\Ultimate\_Mining.py
    TazUO\LegionScripts\Ultimate\_Fishing.py
+   TazUO\LegionScripts\Ultimate\_Crafting.py
+   TazUO\LegionScripts\Ultimate\_Tailoring.py
+   TazUO\LegionScripts\Ultimate\_Carpentry.py
+   TazUO\LegionScripts\Ultimate\_Blacksmithy.py
+   TazUO\LegionScripts\Ultimate\_Tinkering.py
+   TazUO\LegionScripts\Ultimate\_Bowcraft.py
    ```
 3. In game, open the Legion script manager and start **Ultimate.py**. It's the only script you'll see. TazUO hides the `_` files, which are its modules.
 
@@ -45,7 +52,8 @@ A [TazUO](https://github.com/PlayTazUO/TazUO) Legion script that runs **Tamer**,
 
 - **Tamer / Healer / Bard / Melee ON/OFF:** a module that's OFF has no automation, no hotkeys and no windows.
 - **Lumberjack / Mining / Fishing ON/OFF** (in the Gathering group): turning one ON starts it working right away. Only one gatherer runs at a time; starting one stops the others.
-- **Travel** and **Gathering** are shared services, not in the menu. They're always on, and their settings appear inside each gatherer's Options.
+- **Tailoring / Carpentry / Blacksmithy / Tinkering ON/OFF** (in the Crafting group): turning one ON opens its window; **Start** in that window begins training.
+- **Travel**, **Gathering** and **Crafting** are shared services, not in the menu. They're always on, and their settings appear inside each gatherer's Options.
 - **All ON / All OFF.**
 - **Scale** from 50% to 200% for every window, plus a status line.
 - Which modules are on is saved **per character**, for example Tamer + Healer on your tamer and Bard + Healer on your bard.
@@ -230,6 +238,7 @@ Shown inside each gatherer's Options, with only the rows that module needs:
 - **Tools:** shovels and pickaxes, both facings. No Tinkering needed: tools come from the **Tools chest** at home.
   - **Tools from chest: keep N** (1–10): each home trip tops your backpack up to N
   - **Spare tools** (needs Tinkering, leave it off without the skill): crafts a pickaxe / tinker kit when only one is left
+- **Weight limit** (0 = your max weight): at this weight Mining smelts, and if you're still at it after smelting, unloads (pack animal / home).
 - **Smelting** on the fire beetle (or a forge next to you): whole stacks at once. A failed smelt leaves some ore behind, so it keeps smelting until no smeltable ore is left (small ore needs 2 or more).
 - **After every smelt** the ingots go onto the pack animal. Still heavy → granite and gems too. Pack animal full → home.
 - **Ore always stays in your backpack:** it's never unloaded or put on the pack animal.
@@ -260,6 +269,41 @@ Shown inside each gatherer's Options, with only the rows that module needs:
 - Counts fish, special fish, steaks, footwear and fishing loot (MIBs, nets, maps, pearls, scales)
 - **Buttons:** Store Fish Now, Chop Fish Now
 
+## Crafting
+
+Four skill trainers: **Tailoring**, **Carpentry**, **Blacksmithy** and **Tinkering**. They share the **Crafting** service.
+
+**One at a time.** **Start** turns every other Ultimate module OFF, the other crafters too. While a trainer runs, nothing else in Ultimate does; the windows still work. Turn your other modules back on when you're done.
+
+**One window each.** Each trainer has a single window with everything in it:
+
+- Status, skill / target with a progress bar, the item being made and when it changes next
+- Stats: time, rate per hour, ETA, gains, crafts, fail %, material used, per 1.0 skill, still needed, in your pack, taken from the box, smelted / cut back, items made, lifetime totals
+- **Start / Stop**, **Plan** (prints the item plan in the journal), **Reset** (session stats)
+- **Settings** (typed, then **Apply**): Target skill, Restock to, Keep tools, plus each trainer's own (below)
+- Toggles: **Hide** (uses Hiding at the start), **Make tools**, plus each trainer's own
+- Containers: its material box, and the shared **Ingot box**
+
+At the target it stops and shows **Done**; the window stays open, so you can raise the target and Start again. Closing the window turns the module OFF.
+
+**Item choice.** Every trainer has a short fixed item list (`CANDIDATES` at the top of its file), picked from the uoalive wiki for fewest materials per skill gain, with the crafting-menu buttons written in. The menu is never scanned, because pressing the wrong button got the client disconnected on UOAlive. For your skill the trainer makes the cheapest item on its list, and **Plan** prints the path. An item without a button yet (`None`) is skipped. An item that comes out as something else stops the run and names what it made, so its button can be fixed. Buttons: category N (counted from the top) is `1 + 20 × (N − 1)`; item M in that category's list is `2 + 20 × (M − 1)`.
+
+**Tools.** *Keep tools* N (default 2; Tinkering 3). Below N, with **Make tools** ON, a tool is made with Tinkering when your Tinkering is at least 10 above the tool's minimum: sewing kit 20, saw / dovetail saw 40, tongs 45, smith's hammer 50, tinker's tools 20, fletcher's tools 40 (its button and minimum are unverified: check in game). This needs tinker's tools and iron ingots. The last tinker's tool is never used up: a new one is made first. With no tool left and none made, the trainer stops and says why.
+
+**Ingot box (shared).** One resource box for every trainer: its gump button 100 withdraws 100 iron ingots. It supplies ingots for tools, and it's the material box of Blacksmithy and Tinkering.
+
+| Trainer | Material | Own settings |
+|---|---|---|
+| Tailoring | Cloth from the **Cloth box** (a container with cloth / bolts, or a resource box: type its withdraw button in **Box btn**) | **Cut** items back into cloth with scissors (bolts are cut too). Checks your real success rate and switches to the model that fits. |
+| Carpentry | Plain boards from the **Board box** (container or resource box + **Box btn**) | Min / Max success %. Everything made is trashed. |
+| Blacksmithy | Iron ingots from the Ingot box | Min / Max success %, **Smelt** items back (trashed if smelting fails). Stand at an anvil and a forge. |
+| Bowcraft | Plain boards from the **Board box** (same as Carpentry) | Min / Max success %. Items are picked from the wiki list by fewest boards per gain: Kindling / Shaft (1 board) to 30, then the bows (7 - 20 boards) to 120. Only plain-board items are used (no logs, feathers or gems). **Tools:** fletcher's tools are made with Tinkering when **Make tools** is on (or bought from a bowyer). Guided menu scan: click the categories when asked (**Rescan** to redo). Everything made is trashed. |
+| Tinkering | Iron ingots from the Ingot box | Min / Max success %. **No menu scan:** five iron-only items with fixed buttons: Scissors to 45, Tongs to 65, Lockpick to ~93, Ring to ~113, Wind Chimes to 120 (picked by fewest ingots per gain). An item that comes out as something else stops the run. **Keep picks** in the **Lockpick box** (when you get heavy) or trash them; everything else is trashed. |
+
+**Walking (house setup).** Boxes are expected to be loaded around you (in your house). On **Start** the trainer walks next to its main container, the Ingot box for Blacksmithy / Tinkering and the Cloth / Board box for Tailoring / Carpentry, and crafts there. When it needs another box (the Ingot box for tools, the Trash barrel, the Lockpick box), it walks there and comes back. A box that can't be reached in about 25 seconds stops the run. For Blacksmithy, the anvil and forge must be next to the Ingot box.
+
+**Trash barrel (shared).** Pick it with **Set** on the *Trash barrel* row; the trainer walks to it to drop what isn't smelted or cut. With none set (**X**), a trash barrel (0x0E77) within 5 tiles is used. Settings, learned buttons and lifetime totals are saved per character; the first run takes over the settings of the old standalone trainers.
+
 ## Files
 
 | File | What it is |
@@ -276,6 +320,11 @@ Shown inside each gatherer's Options, with only the rows that module needs:
 | `_Lumberjack.py` | Lumberjack module. |
 | `_Mining.py` | Mining module. |
 | `_Fishing.py` | Fishing module. |
+| `_Crafting.py` | Crafting service: the trainer engine (crafting gump, menu scan, item choice, restock, tools made with Tinkering, the window). |
+| `_Tailoring.py` | Tailoring trainer. |
+| `_Carpentry.py` | Carpentry trainer. |
+| `_Blacksmithy.py` | Blacksmithy trainer. |
+| `_Tinkering.py` | Tinkering trainer. |
 
 Tunable values (ranges, timings, item graphics, buff names) are constants at the top of each module.
 

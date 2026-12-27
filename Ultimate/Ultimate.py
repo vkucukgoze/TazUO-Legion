@@ -18,6 +18,11 @@
 # Gathering (heading in the master menu):
 #   Lumberjack, Mining, Fishing - the gathering loops (one runs at a time;
 #                turning one ON starts it; an empty route asks for a book)
+# Crafting (heading in the master menu; shared service _Crafting.py):
+#   Tailoring, Carpentry, Blacksmithy, Tinkering, Bowcraft - skill trainers, one window
+#                each with target, settings and stats. Start runs one alone:
+#                every other module is turned OFF. Tools are made with
+#                Tinkering when your Tinkering skill allows.
 #
 # All modules run in ONE loop with ONE priority list, so they never fight over
 # the target cursor and the most urgent task always goes first:
@@ -31,7 +36,8 @@
 # the same time.
 #
 # The modules (_panel_*.py, _Tamer.py, _Healer.py, _Bard.py, _Melee.py, _Travel.py,
-# _Gathering.py, _Lumberjack.py, _Mining.py, _Fishing.py) must stay next to
+# _Gathering.py, _Lumberjack.py, _Mining.py, _Fishing.py, _Crafting.py,
+# _Tailoring.py, _Carpentry.py, _Blacksmithy.py, _Tinkering.py, _Bowcraft.py) must stay next to
 # this file; the leading "_" keeps them out of TazUO's script list.
 # ============================================================================
 

@@ -1732,27 +1732,30 @@ class GainsTable(object):
             if cols:
                 cw = (ui.W - 2 * ui.PAD - name_w) // len(cols)
                 for i, col in enumerate(cols):
-                    ui.label(col, ui.PAD + name_w + i * cw, ui.y, 11, ui.C_DIM)
+                    ui.label(col, ui.PAD + name_w + i * cw, ui.y, 11, ui.C_DIM, cw - 4, "right")
                 ui.y += 15
                 for i, (name, keys) in enumerate(rows):
                     if i % 2:
                         ui.box(ui.PAD - 2, ui.y - 1, ui.W - 2 * ui.PAD + 4, 16, ui.C_ROW)
-                    ui.label(name, ui.PAD, ui.y, 11)
+                    ui.label(name, ui.PAD, ui.y, 11, ui.C_DIM)
                     for j, k in enumerate(keys):
                         if k:
-                            self._cell(ui, k, ui.PAD + name_w + j * cw, c)
+                            self._cell(ui, k, ui.PAD + name_w + j * cw, c, cw - 4)
                     ui.y += 16
             else:
                 half = (ui.W - 2 * ui.PAD) // 2
                 for i, (name, k) in enumerate(rows):
                     x = ui.PAD + (i % 2) * half
-                    ui.label(name[:13], x, ui.y, 11)
-                    self._cell(ui, k, x + half - 34, c)
+                    ui.label(name[:13], x, ui.y, 11, ui.C_DIM)
+                    self._cell(ui, k, x + half - 44, c, 40)
                     if i % 2 or i == len(rows) - 1:
                         ui.y += 16
-            ui.y += 4
-        self.total_lbl = ui.text_row("")
-        self.rate_lbl = ui.text_row("")
+            ui.y += 3
+        # one row: total left, this run (per hour) right
+        inner = ui.W - 2 * ui.PAD
+        self.total_lbl = ui.label(" ", ui.PAD, ui.y, 11, ui.C_TEXT, inner)
+        self.rate_lbl = ui.label(" ", ui.PAD, ui.y, 11, ui.C_DIM, inner, "right")
+        ui.y += 17
         ui.grid([("Reset counts", reset_cb)], cols=1)
         if self._base is None:
             self.session()
@@ -1763,9 +1766,9 @@ class GainsTable(object):
         self.started = time.time()
         self._base = self.total()
 
-    def _cell(self, ui, k, x, c):
+    def _cell(self, ui, k, x, c, w=None):
         v = c.get(k, 0)
-        self.labels[k] = ui.label(str(v), x, ui.y, 11, ui.C_TEXT if v else ui.C_DIM)
+        self.labels[k] = ui.label(str(v), x, ui.y, 11, ui.C_TEXT if v else ui.C_DIM, w, "right")
         self.shown[k] = v
 
     def total(self):
@@ -1788,7 +1791,7 @@ class GainsTable(object):
         hrs = max(1.0 / 60, (time.time() - self.started) / 3600.0)
         try:
             self.total_lbl.SetText("Total: %d" % tot)
-            self.rate_lbl.SetText("This run: %d  (%d / hour)" %
+            self.rate_lbl.SetText("This run: %d (%d/h)" %
                                   (tot - self._base, int((tot - self._base) / hrs)))
         except:
             pass
@@ -1866,14 +1869,14 @@ class Route(object):
 
     def draw(self, ui, add_cb):
         """Rows for a module's tab: book, slots - +, X; then Add / Reset."""
+        xw = 24
+        w = ui.W - 2 * ui.PAD - xw - 2
         for i, (s, n) in enumerate(self.books):
-            ui.box(ui.PAD, ui.y, 180, 22, ui.C_ROW)
-            ui.label(("%s" % (name_of(item(s)) if item(s) else "0x%08X" % s))[:16],
-                     ui.PAD + 4, ui.y + 4, 12)
-            ui.label("%d" % n, ui.PAD + 150, ui.y + 4, 12, ui.C_TITLE)
-            ui.button("-", ui.PAD + 184, ui.y, 28, 22, (lambda i=i: self.change_slots(i, -1)))
-            ui.button("+", ui.PAD + 214, ui.y, 28, 22, (lambda i=i: self.change_slots(i, 1)))
-            ui.button("X", ui.PAD + 246, ui.y, 34, 22, (lambda i=i: self.remove(i)), ui.OFF)
+            # [book name .. slots][-][+][X]
+            ui.stepper_at(("%s" % (name_of(item(s)) if item(s) else "0x%08X" % s))[:22],
+                          "%d" % n, (lambda i=i: self.change_slots(i, -1)),
+                          (lambda i=i: self.change_slots(i, 1)), ui.PAD, w)
+            ui.button("X", ui.W - ui.PAD - xw, ui.y, xw, 22, (lambda i=i: self.remove(i)), ui.OFF)
             ui.y += 25
         ui.grid([("Add book/atlas", add_cb), ("Restart route", self.reset)], cols=2)
 
@@ -2152,20 +2155,11 @@ _on = {"v": True}
 
 def gump_ids():
     """Server gump ids open right now (best effort: TazUO may not expose them)."""
-    ids = []
-    try:
-        for g in API.GetAllGumps() or []:
-            for obj in (g, getattr(g, "Gump", None)):
-                v = getattr(obj, "ServerSerial", None) if obj is not None else None
-                if v:
-                    ids.append(int(v))
-                    break
-    except:
-        pass
+    ids = core.server_gump_ids()            # never Ultimate's own windows
     if not ids:
         try:
             v = API.HasGump()
-            if v:
+            if v and int(v) not in core.own_gumps:
                 ids.append(int(v))
         except:
             pass
@@ -2220,11 +2214,7 @@ def _serial_row(ui, label, serial, pick_cb, clear_cb):
     mob = core.mob(serial) if serial and it is None else None
     txt = name_of(it) if it is not None else (core.pet_name(mob) if mob is not None else
                                              ("(not set)" if not serial else "0x%08X" % serial))
-    ui.box(ui.PAD, ui.y, 196, 22, ui.C_SEL if serial else ui.C_ROW)
-    ui.label(("%s: %s" % (label, txt))[:30], ui.PAD + 4, ui.y + 4, 11)
-    ui.button("Set", ui.PAD + 200, ui.y, 42, 22, pick_cb)
-    ui.button("X", ui.PAD + 246, ui.y, 34, 22, clear_cb, ui.OFF if serial else None)
-    ui.y += 25
+    ui.pick_row(("%s: %s" % (label, txt))[:34], bool(serial), pick_cb, clear_cb)
 
 
 SETUP_ROWS = {
@@ -2246,12 +2236,17 @@ def draw_setup(ui, rows=("pet",), roles=("default",), pet_limit=True, ride_toggl
         _serial_row(ui, "%s chest" % r.title(), chests[r], Q(pick_chest, r),
                     (lambda r=r: set_chest(r, 0)))
     if pet_limit and "pet" in rows:
-        ui.stepper("Pet weight limit %d" % cfg["pet_limit"],
-                   lambda: set_cfg("pet_limit", max(100, cfg["pet_limit"] - 100)),
-                   lambda: set_cfg("pet_limit", cfg["pet_limit"] + 100))
+        # [Pet limit  n][-][+]  [Ride pet: ON]
+        half = (ui.W - 2 * ui.PAD - ui.GAP) / 2.0
+        ui.stepper_at("Pet limit", "%d" % cfg["pet_limit"],
+                      lambda: set_cfg("pet_limit", max(100, cfg["pet_limit"] - 100)),
+                      lambda: set_cfg("pet_limit", cfg["pet_limit"] + 100),
+                      ui.PAD, half if ride_toggle else ui.W - 2 * ui.PAD)
         if ride_toggle:
-            ui.toggles([("Ride pack animal", cfg["ride_pet"],
-                         lambda: set_cfg("ride_pet", not cfg["ride_pet"]))], cols=1)
+            t = ui.toggle_item("Ride pet", cfg["ride_pet"],
+                               lambda: set_cfg("ride_pet", not cfg["ride_pet"]))
+            ui.button(t[0], ui.PAD + half + ui.GAP, ui.y, half, 22, t[1], t[2])
+        ui.y += 25
     ui.grid([("Mount/Dismount", Q(lambda: dismount() or mount_pet())),
              ("Cancel Jobs", lambda: cancel_jobs(), ui.OFF if jobs else None)], cols=2)
 

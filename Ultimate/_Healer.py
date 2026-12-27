@@ -1167,17 +1167,17 @@ def action_state(aid):
 # TAB
 # --------------------------------------------------------------------------- #
 def build_tab(ui):
-    ui.toggles([("Healer", CFG["ENABLED"], toggle_enabled, "healer_enabled")], cols=1)
+    # [Healer: ON] [Add pet] [Clear pets (n)]
+    ui.grid([ui.toggle_item("Healer", CFG["ENABLED"], toggle_enabled, "healer_enabled"),
+             ("Add pet", _add_pet_cb, None, "healer_add_pet"),
+             ("Clear pets (%d)" % len(core.pet_serials()), clear_pets, None,
+              "healer_clear_pets")], cols=3)
     ui.heading("Options")
     ui.toggles([(SHORT.get(k, label), bool(_val(k)), _toggle_cb(k), "healer_" + k.lower())
-                for k, label in TOGGLES], cols=2)
+                for k, label in TOGGLES], cols=3)
     ui.heading("Thresholds")
-    for key, label in PCT_KEYS:
-        ui.stepper("%s: %d%%" % (label, CFG[key]), _pct_cb(key, -5), _pct_cb(key, 5))
-    ui.heading("Pets")
-    ui.grid([("Add pet (target)", _add_pet_cb, None, "healer_add_pet"),
-             ("Clear pets (%d)" % len(core.pet_serials()), clear_pets, None,
-              "healer_clear_pets")], cols=2)
+    ui.steppers([(label, "%d%%" % CFG[key], _pct_cb(key, -5), _pct_cb(key, 5))
+                 for key, label in PCT_KEYS], cols=2)
 
 
 def tab_signature():
